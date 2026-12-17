@@ -101,7 +101,8 @@ class SearchEngine {
   static const all = [
     SearchEngine('ddg', 'DuckDuckGo', 'https://duckduckgo.com/?q=%s'),
     SearchEngine('google', 'Google', 'https://www.google.com/search?q=%s'),
-    SearchEngine('brave', 'Brave Search', 'https://search.brave.com/search?q=%s'),
+    SearchEngine(
+        'brave', 'Brave Search', 'https://search.brave.com/search?q=%s'),
     SearchEngine(
         'startpage', 'Startpage', 'https://www.startpage.com/do/search?q=%s'),
   ];
@@ -246,9 +247,9 @@ class AppSettings extends ChangeNotifier {
       _set('webDark', v, () => webDark = v, native: true);
   void setDevTools(bool v) =>
       _set('devTools', v, () => devTools = v, native: true);
-  void setBlockThirdPartyCookies(bool v) => _set('blockThirdPartyCookies', v,
-      () => blockThirdPartyCookies = v,
-      native: true);
+  void setBlockThirdPartyCookies(bool v) =>
+      _set('blockThirdPartyCookies', v, () => blockThirdPartyCookies = v,
+          native: true);
   void setJavascript(bool v) =>
       _set('javascript', v, () => javascript = v, native: true);
   void setAppTrackingProtection(bool v) =>
@@ -510,8 +511,12 @@ class BrowserStore extends ChangeNotifier {
     if (i >= 0) {
       bookmarks.removeAt(i);
     } else {
-      bookmarks.insert(0,
-          PageEntry(url: url, title: title, time: DateTime.now().millisecondsSinceEpoch));
+      bookmarks.insert(
+          0,
+          PageEntry(
+              url: url,
+              title: title,
+              time: DateTime.now().millisecondsSinceEpoch));
     }
     notifyListeners();
     _persistSoon();
@@ -535,7 +540,8 @@ class BrowserStore extends ChangeNotifier {
     } else {
       history.removeWhere((e) => e.url == url);
       history.insert(0, PageEntry(url: url, title: tab.title, time: now));
-      if (history.length > maxHistory) history.removeRange(maxHistory, history.length);
+      if (history.length > maxHistory)
+        history.removeRange(maxHistory, history.length);
     }
     _persistSoon();
   }

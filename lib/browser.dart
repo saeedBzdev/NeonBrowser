@@ -31,8 +31,8 @@ class _BrowserScreenState extends State<BrowserScreen>
   /// 0 = full dock, 1 = compact domain pill.
   late final AnimationController _collapse =
       AnimationController(vsync: this, value: 0);
-  static final _spring = SpringDescription.withDampingRatio(
-      mass: 1, stiffness: 420, ratio: 0.92);
+  static final _spring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 420, ratio: 0.92);
 
   bool _editing = false;
   bool _finding = false;
@@ -100,8 +100,8 @@ class _BrowserScreenState extends State<BrowserScreen>
       _collapse.value = target;
       return;
     }
-    _collapse.animateWith(
-        SpringSimulation(_spring, _collapse.value, target, 0));
+    _collapse
+        .animateWith(SpringSimulation(_spring, _collapse.value, target, 0));
   }
 
   void _expand() => _animateDock(0);
@@ -145,7 +145,8 @@ class _BrowserScreenState extends State<BrowserScreen>
           setState(() {
             final total = (e['total'] as num?)?.toInt() ?? 0;
             _findTotal = total;
-            _findActive = total == 0 ? 0 : ((e['active'] as num?)?.toInt() ?? 0) + 1;
+            _findActive =
+                total == 0 ? 0 : ((e['active'] as num?)?.toInt() ?? 0) + 1;
           });
         }
       case 'longPress':
@@ -274,7 +275,9 @@ class _BrowserScreenState extends State<BrowserScreen>
           onTap: () => _newTab(incognito: true)),
       if (page) ...[
         GlassMenuItem(
-            icon: bookmarked ? Icons.bookmark_remove_rounded : Icons.bookmark_add_rounded,
+            icon: bookmarked
+                ? Icons.bookmark_remove_rounded
+                : Icons.bookmark_add_rounded,
             label: bookmarked ? t.removeBookmark : t.addBookmark,
             dividerBefore: true,
             onTap: () {
@@ -320,7 +323,8 @@ class _BrowserScreenState extends State<BrowserScreen>
       GlassMenuItem(
           icon: Icons.download_rounded,
           label: t.downloads,
-          onTap: () => pushPage<void>(context, (_) => DownloadsPage(settings: s))),
+          onTap: () =>
+              pushPage<void>(context, (_) => DownloadsPage(settings: s))),
       GlassMenuItem(
           icon: Icons.local_fire_department_rounded,
           label: t.fire,
@@ -330,7 +334,8 @@ class _BrowserScreenState extends State<BrowserScreen>
       GlassMenuItem(
           icon: Icons.settings_rounded,
           label: t.settings,
-          onTap: () => pushPage<void>(context, (_) => SettingsPage(settings: s))),
+          onTap: () =>
+              pushPage<void>(context, (_) => SettingsPage(settings: s))),
     ]);
   }
 
@@ -461,8 +466,11 @@ class _BrowserScreenState extends State<BrowserScreen>
                 Row(
                   children: [
                     GlassIcon(
-                        icon: secure ? Icons.lock_rounded : Icons.lock_open_rounded,
-                        colors: secure ? GlassPalette.green : GlassPalette.orange,
+                        icon: secure
+                            ? Icons.lock_rounded
+                            : Icons.lock_open_rounded,
+                        colors:
+                            secure ? GlassPalette.green : GlassPalette.orange,
                         size: 42),
                     const SizedBox(width: 12),
                     Expanded(
@@ -493,7 +501,8 @@ class _BrowserScreenState extends State<BrowserScreen>
                 Glass(
                   dark: dark,
                   radius: 20,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
                       GlassIcon(
@@ -541,7 +550,8 @@ class _BrowserScreenState extends State<BrowserScreen>
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text('${t.trackersBlocked}: ${t.n(browser.totalBlocked)} · ${t.allTime}',
+                Text(
+                    '${t.trackersBlocked}: ${t.n(browser.totalBlocked)} · ${t.allTime}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         color: Skin.secondary(dark),
@@ -585,47 +595,61 @@ class _BrowserScreenState extends State<BrowserScreen>
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tab = _tab;
     final top = MediaQuery.paddingOf(context).top;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _handleBack();
-      },
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        body: GlassScope(
-          child: Stack(
-            children: [
-              Positioned.fill(child: Wallpaper(s: s)),
-              Positioned.fill(
-                top: top,
-                child: tab == null
-                    ? const SizedBox.shrink()
-                    : tab.isBlank
-                        ? StartPage(
-                            key: ValueKey('start-${tab.id}'),
-                            settings: s,
-                            tab: tab,
-                            onOpen: _navigate)
-                        : WebSurface(key: ValueKey('surface-${tab.id}'), tab: tab),
-              ),
-              if (_editing)
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark
+          ? SystemUiOverlayStyle.light.copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent)
+          : SystemUiOverlayStyle.dark.copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent),
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _handleBack();
+        },
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: GlassScope(
+            child: Stack(
+              children: [
+                Positioned.fill(child: Wallpaper(s: s)),
                 Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _addressFocus.unfocus(),
-                    child: ColoredBox(
-                        color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12)),
+                  top: top,
+                  // A web form field gets the space above the keyboard (the
+                  // address and find bars float over the page instead).
+                  bottom: _editing || _finding ? 0 : _keyboard,
+                  child: tab == null
+                      ? const SizedBox.shrink()
+                      : tab.isBlank
+                          ? StartPage(
+                              key: ValueKey('start-${tab.id}'),
+                              settings: s,
+                              tab: tab,
+                              onOpen: _navigate)
+                          : WebSurface(
+                              key: ValueKey('surface-${tab.id}'), tab: tab),
+                ),
+                if (_editing)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _addressFocus.unfocus(),
+                      child: ColoredBox(
+                          color: Colors.black
+                              .withValues(alpha: dark ? 0.35 : 0.12)),
+                    ),
                   ),
-                ),
-              if (_editing && s.suggestions) _suggestions(dark),
-              if (!_fullscreen)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: _finding ? _findBar(dark) : _dock(dark),
-                ),
-            ],
+                if (_editing && s.suggestions) _suggestions(dark),
+                if (!_fullscreen)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _finding ? _findBar(dark) : _dock(dark),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -730,23 +754,22 @@ class _BrowserScreenState extends State<BrowserScreen>
     return Pressable(
       key: _tabsKey,
       onTap: _openTabs,
-      onLongPress: () => showGlassMenu(context, s,
-          anchor: rectOf(_tabsKey),
-          items: [
-            GlassMenuItem(
-                icon: Icons.add_rounded, label: s.t.newTab, onTap: _newTab),
-            GlassMenuItem(
-                icon: Icons.visibility_off_rounded,
-                label: s.t.newPrivateTab,
-                onTap: () => _newTab(incognito: true)),
-            if (_tab != null)
-              GlassMenuItem(
-                  icon: Icons.close_rounded,
-                  label: s.t.closeTab,
-                  destructive: true,
-                  dividerBefore: true,
-                  onTap: () => browser.closeTab(_tab!.id)),
-          ]),
+      onLongPress: () =>
+          showGlassMenu(context, s, anchor: rectOf(_tabsKey), items: [
+        GlassMenuItem(
+            icon: Icons.add_rounded, label: s.t.newTab, onTap: _newTab),
+        GlassMenuItem(
+            icon: Icons.visibility_off_rounded,
+            label: s.t.newPrivateTab,
+            onTap: () => _newTab(incognito: true)),
+        if (_tab != null)
+          GlassMenuItem(
+              icon: Icons.close_rounded,
+              label: s.t.closeTab,
+              destructive: true,
+              dividerBefore: true,
+              onTap: () => browser.closeTab(_tab!.id)),
+      ]),
       semanticLabel: s.t.tabs,
       child: SizedBox(
         width: 48,
@@ -763,8 +786,7 @@ class _BrowserScreenState extends State<BrowserScreen>
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                    color: priv ? Colors.white : fg, width: 1.8),
+                border: Border.all(color: priv ? Colors.white : fg, width: 1.8),
               ),
               child: Text(count > 99 ? '∞' : s.t.n(count),
                   style: TextStyle(
@@ -816,26 +838,26 @@ class _BrowserScreenState extends State<BrowserScreen>
     }
 
     final field = TextField(
-              key: _fieldKey,
-              controller: _address,
-              focusNode: _addressFocus,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.go,
-              autocorrect: false,
-              enableSuggestions: false,
-              textDirection: _address.text.isEmpty ? null : TextDirection.ltr,
-              style: TextStyle(color: fg, fontSize: 16),
-              cursorColor: s.accent,
-              decoration: InputDecoration(
-                hintText: t.searchOrUrl,
-                hintStyle: TextStyle(color: grey, fontSize: 16),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: _submit,
-            );
+      key: _fieldKey,
+      controller: _address,
+      focusNode: _addressFocus,
+      keyboardType: TextInputType.url,
+      textInputAction: TextInputAction.go,
+      autocorrect: false,
+      enableSuggestions: false,
+      textDirection: _address.text.isEmpty ? null : TextDirection.ltr,
+      style: TextStyle(color: fg, fontSize: 16),
+      cursorColor: s.accent,
+      decoration: InputDecoration(
+        hintText: t.searchOrUrl,
+        hintStyle: TextStyle(color: grey, fontSize: 16),
+        border: InputBorder.none,
+        isDense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: _submit,
+    );
 
     Widget content;
     if (_editing) {
@@ -878,9 +900,8 @@ class _BrowserScreenState extends State<BrowserScreen>
                 }
               },
               child: Align(
-                alignment: blank
-                    ? AlignmentDirectional.centerStart
-                    : Alignment.center,
+                alignment:
+                    blank ? AlignmentDirectional.centerStart : Alignment.center,
                 child: Text(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -900,8 +921,10 @@ class _BrowserScreenState extends State<BrowserScreen>
                     loading ? WebBridge.stop(tabId) : WebBridge.reload(tabId),
                 child: Padding(
                   padding: const EdgeInsets.all(6),
-                  child: Icon(loading ? Icons.close_rounded : Icons.refresh_rounded,
-                      size: 20, color: grey),
+                  child: Icon(
+                      loading ? Icons.close_rounded : Icons.refresh_rounded,
+                      size: 20,
+                      color: grey),
                 ),
               ),
             ),
@@ -929,7 +952,8 @@ class _BrowserScreenState extends State<BrowserScreen>
             radius: radius,
             fill: priv ? const Color(0xFF2A1F4D).withValues(alpha: 0.60) : null,
             padding: EdgeInsetsDirectional.only(
-                start: ui.lerpDouble(14, 12, c)!, end: ui.lerpDouble(8, 12, c)!),
+                start: ui.lerpDouble(14, 12, c)!,
+                end: ui.lerpDouble(8, 12, c)!),
             child: content,
           ),
         ),
@@ -946,9 +970,10 @@ class _BrowserScreenState extends State<BrowserScreen>
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(2),
-                    gradient: LinearGradient(colors: Skin.neon
-                        ? const [Skin.neonCyan, Skin.neonMagenta]
-                        : [s.accent, s.accent.withValues(alpha: 0.7)]),
+                    gradient: LinearGradient(
+                        colors: Skin.neon
+                            ? const [Skin.neonCyan, Skin.neonMagenta]
+                            : [s.accent, s.accent.withValues(alpha: 0.7)]),
                   ),
                 ),
               ),
@@ -962,7 +987,8 @@ class _BrowserScreenState extends State<BrowserScreen>
     final t = s.t;
     final grey = Skin.secondary(dark);
     final tab = _tab;
-    final bottom = (_keyboard > 0 ? _keyboard : MediaQuery.paddingOf(context).bottom) + 10;
+    final bottom =
+        (_keyboard > 0 ? _keyboard : MediaQuery.paddingOf(context).bottom) + 10;
     return Padding(
       padding: EdgeInsets.fromLTRB(14, 6, 14, bottom),
       child: Row(
@@ -1071,7 +1097,8 @@ class _BrowserScreenState extends State<BrowserScreen>
     addFrom(browser.history, false);
     final searchRow = q.isNotEmpty;
     if (items.isEmpty && !searchRow) return const SizedBox.shrink();
-    final bottom = (_keyboard > 0 ? _keyboard : MediaQuery.paddingOf(context).bottom) + 68;
+    final bottom =
+        (_keyboard > 0 ? _keyboard : MediaQuery.paddingOf(context).bottom) + 68;
     final fg = Skin.fg(dark);
     final grey = Skin.secondary(dark);
     Widget row(IconData icon, List<Color> colors, String title, String sub,
@@ -1116,8 +1143,8 @@ class _BrowserScreenState extends State<BrowserScreen>
       right: 14,
       bottom: bottom,
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
         child: GlassChrome(
           dark: dark,
           radius: 24,
@@ -1132,8 +1159,12 @@ class _BrowserScreenState extends State<BrowserScreen>
               physics: const ClampingScrollPhysics(),
               children: [
                 if (searchRow)
-                  row(Icons.search_rounded, GlassPalette.blue, _address.text.trim(),
-                      t.searchWith(s.engine.name), () => _submit(_address.text)),
+                  row(
+                      Icons.search_rounded,
+                      GlassPalette.blue,
+                      _address.text.trim(),
+                      t.searchWith(s.engine.name),
+                      () => _submit(_address.text)),
                 for (final (e, bm) in items)
                   row(
                       bm ? Icons.bookmark_rounded : Icons.history_rounded,
@@ -1180,7 +1211,9 @@ class StartPage extends StatelessWidget {
       children: [
         Center(
           child: GlassIcon(
-            icon: tab.incognito ? Icons.visibility_off_rounded : Icons.public_rounded,
+            icon: tab.incognito
+                ? Icons.visibility_off_rounded
+                : Icons.public_rounded,
             colors: tab.incognito
                 ? GlassPalette.violet
                 : [s.accent, const Color(0xFFBF5AF2)],
@@ -1332,8 +1365,12 @@ class StartPage extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(on ? Icons.check_circle_rounded : Icons.remove_circle_outline_rounded,
-              size: 14, color: c),
+          Icon(
+              on
+                  ? Icons.check_circle_rounded
+                  : Icons.remove_circle_outline_rounded,
+              size: 14,
+              color: c),
           const SizedBox(width: 5),
           Text(label,
               style: TextStyle(

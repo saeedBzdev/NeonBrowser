@@ -51,7 +51,9 @@ Widget pageRow({
               padding: const EdgeInsetsDirectional.only(start: 8),
               child: Text(trailing,
                   style: TextStyle(
-                      color: grey, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      color: grey,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600)),
             ),
         ],
       ),
@@ -231,7 +233,8 @@ class _HistoryPageState extends State<HistoryPage> {
                       Expanded(
                         child: TextField(
                           controller: _q,
-                          style: TextStyle(color: Skin.fg(dark), fontSize: 15.5),
+                          style:
+                              TextStyle(color: Skin.fg(dark), fontSize: 15.5),
                           cursorColor: s.accent,
                           decoration: InputDecoration(
                             hintText: t.searchHistory,
@@ -254,10 +257,13 @@ class _HistoryPageState extends State<HistoryPage> {
                 ),
               for (final entry in groups.entries) ...[
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 14, bottom: 7),
+                  padding:
+                      const EdgeInsetsDirectional.only(start: 14, bottom: 7),
                   child: Text(entry.key,
                       style: TextStyle(
-                          color: grey, fontSize: 13, fontWeight: FontWeight.w700)),
+                          color: grey,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700)),
                 ),
                 glassGroup(dark, [
                   for (final e in entry.value.take(300))
@@ -321,7 +327,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
     super.initState();
     _refresh();
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_items.any((d) => d['status'] == 'running' || d['status'] == 'pending')) {
+      if (_items
+          .any((d) => d['status'] == 'running' || d['status'] == 'pending')) {
         _refresh();
       }
     });
@@ -388,7 +395,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
       'failed' => t.dlFailed,
       'paused' => t.dlPaused,
       'pending' => t.dlPending,
-      _ => '${t.dlRunning} · ${_size(done)}${total > 0 ? ' / ${_size(total)}' : ''}',
+      _ =>
+        '${t.dlRunning} · ${_size(done)}${total > 0 ? ' / ${_size(total)}' : ''}',
     };
     final running = status == 'running' || status == 'pending';
     return Column(
@@ -592,7 +600,8 @@ class _ReaderPageState extends State<ReaderPage> {
                   textDirection: dir,
                   children: [
                     Text('•  ',
-                        style: TextStyle(color: s.accent, fontSize: 16.5 * _scale)),
+                        style: TextStyle(
+                            color: s.accent, fontSize: 16.5 * _scale)),
                     Expanded(
                       child: Text(b.value,
                           textDirection: dir,

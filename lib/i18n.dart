@@ -118,8 +118,7 @@ class Strings {
       'صفحه‌ها را از منو نشانک کن تا اینجا دیده شوند.');
 
   // HTTPS fallback / errors
-  String get httpsFailedTitle =>
-      _p('No secure version', 'نسخه امن پیدا نشد');
+  String get httpsFailedTitle => _p('No secure version', 'نسخه امن پیدا نشد');
   String httpsFailedBody(String host) => _p(
       'HTTPS did not work for $host. Load the insecure http:// page anyway?',
       'اتصال HTTPS برای $host کار نکرد. صفحه ناامن http:// را باز کنم؟');
@@ -153,14 +152,15 @@ class Strings {
   String get dlRunning => _p('Downloading', 'در حال دانلود');
   String get open => _p('Open', 'باز کردن');
   String get remove => _p('Remove', 'حذف');
-  String get cantOpen => _p('No app can open this file',
-      'برنامه‌ای برای باز کردن این فایل نیست');
+  String get cantOpen =>
+      _p('No app can open this file', 'برنامه‌ای برای باز کردن این فایل نیست');
 
   // History / bookmarks
   String get noHistory => _p('No history yet', 'تاریخچه‌ای نیست');
   String get noBookmarks => _p('No bookmarks yet', 'هنوز نشانکی نیست');
   String get clearHistory => _p('Clear history', 'پاک کردن تاریخچه');
-  String get clearHistoryBody => _p('Every visited page is removed from history.',
+  String get clearHistoryBody => _p(
+      'Every visited page is removed from history.',
       'همه صفحه‌های بازدیدشده از تاریخچه حذف می‌شوند.');
   String get searchHistory => _p('Search history', 'جستجو در تاریخچه');
   String get today => _p('Today', 'امروز');
@@ -196,8 +196,8 @@ class Strings {
 
   String get searchSection => _p('Search', 'جستجو');
   String get searchEngine => _p('Search engine', 'موتور جستجو');
-  String get suggestions => _p('Suggestions from history & bookmarks',
-      'پیشنهاد از تاریخچه و نشانک‌ها');
+  String get suggestions => _p(
+      'Suggestions from history & bookmarks', 'پیشنهاد از تاریخچه و نشانک‌ها');
   String get suggestionsHint => _p(
       'Suggestions are made on your phone; nothing you type is sent anywhere until you press Go.',
       'پیشنهادها روی همین گوشی ساخته می‌شوند؛ تا «برو» را نزنی چیزی ارسال نمی‌شود.');
@@ -232,8 +232,7 @@ class Strings {
   String get webDarkHint => _p(
       'Darkens pages that have no dark theme of their own. Applies to new tabs.',
       'صفحه‌هایی را که حالت تیره ندارند تیره می‌کند. روی زبانه‌های جدید اعمال می‌شود.');
-  String get webDarkUnsupported => _p(
-      'Needs a newer Android System WebView.',
+  String get webDarkUnsupported => _p('Needs a newer Android System WebView.',
       'به نسخه جدیدتر Android System WebView نیاز دارد.');
   String get defaultBrowser => _p('Set as default browser', 'مرورگر پیش‌فرض');
 
@@ -246,8 +245,8 @@ class Strings {
   String appTrackingBlocked(int count) => _p(
       '$count tracking attempts blocked in apps',
       '${n(count)} تلاش ردیابی در برنامه‌ها مسدود شد');
-  String get vpnDenied => _p('VPN permission was not granted',
-      'مجوز VPN داده نشد');
+  String get vpnDenied =>
+      _p('VPN permission was not granted', 'مجوز VPN داده نشد');
 
   String get emailProtection => _p('Email Protection', 'محافظت از ایمیل');
   String get comingSoon => _p('Coming soon', 'به‌زودی');
@@ -264,8 +263,8 @@ class Strings {
   String get about => _p('About', 'درباره');
   String get version => _p('Version', 'نسخه');
   String get engine => _p('Engine', 'موتور');
-  String get engineValue =>
-      _p('Chromium (Android System WebView)', 'کرومیوم (Android System WebView)');
+  String get engineValue => _p(
+      'Chromium (Android System WebView)', 'کرومیوم (Android System WebView)');
   String get openSource => _p('Tracker lists: EasyList & EasyPrivacy',
       'فهرست ردیاب‌ها: EasyList و EasyPrivacy');
 }

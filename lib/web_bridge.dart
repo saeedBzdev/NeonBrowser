@@ -23,7 +23,8 @@ class WebBridge {
     });
   }
 
-  static Future<T?> _call<T>(String method, [Map<String, Object?>? args]) async {
+  static Future<T?> _call<T>(String method,
+      [Map<String, Object?>? args]) async {
     try {
       return await _ch.invokeMethod<T>(method, args);
     } on PlatformException {
@@ -89,7 +90,8 @@ class WebBridge {
       (await _call<bool>('removeDownload', {'downloadId': downloadId})) ??
       false;
 
-  static Future<bool> vpnStart() async => (await _call<bool>('vpnStart')) ?? false;
+  static Future<bool> vpnStart() async =>
+      (await _call<bool>('vpnStart')) ?? false;
   static Future<void> vpnStop() => _call<Object?>('vpnStop');
   static Future<Map<String, Object?>> vpnStatus() async {
     final raw = await _call<Map<Object?, Object?>>('vpnStatus');
@@ -132,7 +134,8 @@ String resolveInput(String input, SearchEngine engine) {
   final text = input.trim();
   if (text.isEmpty) return '';
   final lower = text.toLowerCase();
-  if (RegExp(r'^(https?|about|data|file|intent|mailto|tel):', caseSensitive: false)
+  if (RegExp(r'^(https?|about|data|file|intent|mailto|tel):',
+          caseSensitive: false)
       .hasMatch(text)) {
     return text;
   }

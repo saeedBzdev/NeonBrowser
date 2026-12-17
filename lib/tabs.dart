@@ -90,8 +90,10 @@ class _TabSwitcherPageState extends State<TabSwitcherPage> {
                             padding: const EdgeInsets.all(3),
                             child: Row(
                               children: [
-                                _seg('${t.tabs} · ${t.n(browser.normalTabs.length)}',
-                                    !_private, dark,
+                                _seg(
+                                    '${t.tabs} · ${t.n(browser.normalTabs.length)}',
+                                    !_private,
+                                    dark,
                                     () => setState(() => _private = false)),
                                 _seg(
                                     '${t.privateTabs} · ${t.n(browser.privateTabs.length)}',

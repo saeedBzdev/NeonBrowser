@@ -8,12 +8,14 @@ part of 'main.dart';
 class SettingsPage extends StatefulWidget {
   final AppSettings settings;
   final String section;
-  const SettingsPage({super.key, required this.settings, this.section = 'root'});
+  const SettingsPage(
+      {super.key, required this.settings, this.section = 'root'});
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver {
+class _SettingsPageState extends State<SettingsPage>
+    with WidgetsBindingObserver {
   AppSettings get s => widget.settings;
   String _version = '';
   String _engine = '';
@@ -41,7 +43,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
         if (mounted) setState(() => _darkeningSupported = v);
       });
       _refreshVpn();
-      _vpnPoll = Timer.periodic(const Duration(seconds: 2), (_) => _refreshVpn());
+      _vpnPoll =
+          Timer.periodic(const Duration(seconds: 2), (_) => _refreshVpn());
     }
   }
 
@@ -74,9 +77,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       title: widget.section == 'display' ? t.display : t.settings,
       builder: (context, dark) {
         final fg = Skin.fg(dark);
-        final children = widget.section == 'display'
-            ? _display(dark, fg)
-            : _root(dark, fg);
+        final children =
+            widget.section == 'display' ? _display(dark, fg) : _root(dark, fg);
         return ListView(
           padding: EdgeInsets.fromLTRB(
               14, 6, 14, 28 + MediaQuery.paddingOf(context).bottom),
@@ -110,7 +112,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 children: [
                   Text(t.appName,
                       style: TextStyle(
-                          color: fg, fontSize: 17, fontWeight: FontWeight.w800)),
+                          color: fg,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800)),
                   Text(
                       '${t.trackersBlocked}: ${t.n(browser.totalBlocked)} · ${t.noTelemetry}',
                       style: TextStyle(
@@ -174,11 +178,17 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
             s.antiFingerprint, s.setAntiFingerprint, GlassPalette.violet,
             hint: t.antiFingerprintHint),
         _divider(dark),
-        _switchRow(Icons.cookie_rounded, t.thirdPartyCookies, fg, dark,
-            s.blockThirdPartyCookies, s.setBlockThirdPartyCookies,
+        _switchRow(
+            Icons.cookie_rounded,
+            t.thirdPartyCookies,
+            fg,
+            dark,
+            s.blockThirdPartyCookies,
+            s.setBlockThirdPartyCookies,
             GlassPalette.orange),
         _divider(dark),
-        _row(Icons.local_fire_department_rounded, t.fire, Skin.destructive, dark,
+        _row(
+            Icons.local_fire_department_rounded, t.fire, Skin.destructive, dark,
             colors: GlassPalette.red,
             trailing: const SizedBox.shrink(),
             onTap: _fire),
@@ -200,8 +210,14 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       ]),
       const SizedBox(height: 16),
       _group(null, dark, [
-        _switchRow(Icons.vpn_lock_rounded, t.appTracking, fg, dark,
-            s.appTrackingProtection && vpnRunning, _toggleVpn, GlassPalette.pink,
+        _switchRow(
+            Icons.vpn_lock_rounded,
+            t.appTracking,
+            fg,
+            dark,
+            s.appTrackingProtection && vpnRunning,
+            _toggleVpn,
+            GlassPalette.pink,
             badge: t.beta,
             hint: vpnRunning
                 ? '${t.appTrackingBlocked(vpnBlocked)}\n\n${t.appTrackingHint}'
@@ -223,13 +239,13 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       const SizedBox(height: 16),
       _group(t.about, dark, [
         _row(Icons.info_rounded, t.version, fg, dark,
-            colors: GlassPalette.slate,
-            trailing: _value(_version, dark)),
+            colors: GlassPalette.slate, trailing: _value(_version, dark)),
         _divider(dark),
         _row(Icons.memory_rounded, t.engine, fg, dark,
             colors: GlassPalette.blue,
             trailing: const SizedBox.shrink(),
-            hint: _engine.isEmpty ? t.engineValue : '${t.engineValue}\n$_engine'),
+            hint:
+                _engine.isEmpty ? t.engineValue : '${t.engineValue}\n$_engine'),
         _divider(dark),
         _row(Icons.list_alt_rounded, t.openSource, fg, dark,
             colors: GlassPalette.green, trailing: const SizedBox.shrink()),
@@ -344,15 +360,16 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
               for (final id in AppSettings.wallpapers)
                 _wallpaperTile(id, _wallpaperName(id), dark, s.wallpaper == id,
                     () => s.setWallpaper(id)),
-              _wallpaperTile('custom', t.wpGallery, dark, s.wallpaper == 'custom',
-                  _pickWallpaperImage),
+              _wallpaperTile('custom', t.wpGallery, dark,
+                  s.wallpaper == 'custom', _pickWallpaperImage),
             ],
           ),
         ),
       ),
       const SizedBox(height: 18),
       _group(null, dark, [
-        _segRow(Icons.brightness_6_rounded, t.theme, fg, dark, GlassPalette.indigo,
+        _segRow(
+            Icons.brightness_6_rounded, t.theme, fg, dark, GlassPalette.indigo,
             labels: [t.themeSystem, t.themeLight, t.themeDark],
             selected: switch (s.themeMode) {
               ThemeMode.system => 0,
@@ -377,8 +394,16 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     () => s.setAccent(i)),
             ])),
         _divider(dark),
-        _sliderRow(Icons.blur_on_rounded, t.glassIntensity, fg, dark,
-            GlassPalette.cyan, s.glass, 0.2, 1.0, s.setGlass,
+        _sliderRow(
+            Icons.blur_on_rounded,
+            t.glassIntensity,
+            fg,
+            dark,
+            GlassPalette.cyan,
+            s.glass,
+            0.2,
+            1.0,
+            s.setGlass,
             '${(s.glass * 100).round()}%'),
       ]),
     ];
@@ -437,7 +462,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     color: pill,
                     borderRadius: BorderRadius.circular(9),
                     border: i == 2
-                        ? Border.all(color: Skin.neonCyan.withValues(alpha: 0.6))
+                        ? Border.all(
+                            color: Skin.neonCyan.withValues(alpha: 0.6))
                         : Border.all(color: Colors.white, width: 0.8),
                   ),
                 ),
@@ -553,7 +579,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
           shape: BoxShape.circle,
           color: color,
           border: Border.all(
-              color: selected ? Skin.fg(Theme.of(context).brightness == Brightness.dark) : const Color(0x22000000),
+              color: selected
+                  ? Skin.fg(Theme.of(context).brightness == Brightness.dark)
+                  : const Color(0x22000000),
               width: selected ? 2.6 : 1),
         ),
         child: selected
@@ -631,7 +659,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
         color: c.withValues(alpha: 0.14),
       ),
       child: Text(label,
-          style: TextStyle(color: c, fontSize: 11.5, fontWeight: FontWeight.w800)),
+          style:
+              TextStyle(color: c, fontSize: 11.5, fontWeight: FontWeight.w800)),
     );
   }
 
@@ -683,7 +712,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
               ),
               if (hint != null)
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 44, top: 4, bottom: 2),
+                  padding: const EdgeInsetsDirectional.only(
+                      start: 44, top: 4, bottom: 2),
                   child: Text(hint,
                       style: TextStyle(
                           color: Skin.secondary(dark),
@@ -712,7 +742,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
               Expanded(
                 child: Text(label,
                     style: TextStyle(
-                        color: fg, fontSize: 15.5, fontWeight: FontWeight.w600)),
+                        color: fg,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600)),
               ),
             ],
           ),
@@ -726,18 +758,35 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     );
   }
 
-  Widget _segRow(IconData icon, String label, Color fg, bool dark,
-      List<Color> colors,
+  Widget _segRow(
+      IconData icon, String label, Color fg, bool dark, List<Color> colors,
       {required List<String> labels,
       required int selected,
       required ValueChanged<int> onChanged}) {
-    return _stackRow(icon, label, fg, dark, colors,
-        _segmented(labels: labels, selected: selected, dark: dark, onChanged: onChanged));
+    return _stackRow(
+        icon,
+        label,
+        fg,
+        dark,
+        colors,
+        _segmented(
+            labels: labels,
+            selected: selected,
+            dark: dark,
+            onChanged: onChanged));
   }
 
-  Widget _sliderRow(IconData icon, String label, Color fg, bool dark,
-      List<Color> colors, double value, double min, double max,
-      ValueChanged<double> onChanged, String valueLabel) {
+  Widget _sliderRow(
+      IconData icon,
+      String label,
+      Color fg,
+      bool dark,
+      List<Color> colors,
+      double value,
+      double min,
+      double max,
+      ValueChanged<double> onChanged,
+      String valueLabel) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
       child: Column(
@@ -749,7 +798,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
               Expanded(
                 child: Text(label,
                     style: TextStyle(
-                        color: fg, fontSize: 15.5, fontWeight: FontWeight.w600)),
+                        color: fg,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600)),
               ),
               Text(valueLabel,
                   textDirection: TextDirection.ltr,
@@ -812,7 +863,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 child: AnimatedContainer(
                   duration: NeonMotion.small,
                   curve: Curves.ease,
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(8),
                     color: selected == i
@@ -830,8 +882,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                               ? (Skin.neon ? Skin.neonCyan : fg)
                               : fg.withValues(alpha: 0.7),
                           fontSize: 12.5,
-                          fontWeight:
-                              selected == i ? FontWeight.w700 : FontWeight.w500)),
+                          fontWeight: selected == i
+                              ? FontWeight.w700
+                              : FontWeight.w500)),
                 ),
               ),
             ),
