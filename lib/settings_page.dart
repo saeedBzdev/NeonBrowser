@@ -267,6 +267,42 @@ class _SettingsPageState extends State<SettingsPage>
       ]),
       const SizedBox(height: 16),
       _group(t.about, dark, [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          child: Column(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.asset('assets/brand/app_icon.png',
+                  width: 72, height: 72, fit: BoxFit.cover),
+            ),
+            const SizedBox(height: 10),
+            Text(t.appName,
+                style: TextStyle(
+                    color: fg, fontSize: 19, fontWeight: FontWeight.w700)),
+            if (_version.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('${t.version} $_version',
+                    style: TextStyle(
+                        color: Skin.secondary(dark), fontSize: 13.5)),
+              ),
+          ]),
+        ),
+        _divider(dark),
+        _row(Icons.person_rounded, t.developedBy, fg, dark,
+            colors: GlassPalette.cyan, trailing: _value('Saeedbz', dark)),
+        _divider(dark),
+        _row(Icons.send_rounded, t.telegramChannel, fg, dark,
+            colors: GlassPalette.blue,
+            trailing: _value('@neonappsupdate', dark),
+            onTap: () => _openLink('https://t.me/neonappsupdate')),
+        _divider(dark),
+        _row(Icons.code_rounded, t.githubRepo, fg, dark,
+            colors: GlassPalette.slate,
+            trailing: _value('saeedBzdev/NeonBrowser', dark),
+            onTap: () =>
+                _openLink('https://github.com/saeedBzdev/NeonBrowser')),
+        _divider(dark),
         _row(Icons.info_rounded, t.version, fg, dark,
             colors: GlassPalette.slate, trailing: _value(_version, dark)),
         _divider(dark),
@@ -280,6 +316,11 @@ class _SettingsPageState extends State<SettingsPage>
             colors: GlassPalette.green, trailing: const SizedBox.shrink()),
       ]),
     ];
+  }
+
+  void _openLink(String url) {
+    browser.newTab(url: url);
+    Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   Future<void> _toggleVpn(bool on) async {

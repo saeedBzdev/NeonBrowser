@@ -325,6 +325,10 @@ class Strings {
       'اشکال‌زدایی از راه دور (chrome://inspect روی کامپیوتر) و کنسول درون صفحه در منو فعال می‌شود.');
 
   String get about => _p('About', 'درباره');
+  String get appName => _p('Neon Browser', 'مرورگر نئون');
+  String get developedBy => _p('Developer', 'توسعه‌دهنده');
+  String get telegramChannel => _p('Telegram channel', 'کانال تلگرام');
+  String get githubRepo => _p('GitHub', 'گیت‌هاب');
   String get version => _p('Version', 'نسخه');
   String get engine => _p('Engine', 'موتور');
   String get engineValue => _p(

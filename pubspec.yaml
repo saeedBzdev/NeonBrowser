@@ -1,7 +1,7 @@
 name: neon_browser
 description: "NeonBrowser — a private, iOS 26 Liquid Glass Android browser on the Chromium (Android System WebView) engine (Flutter + Kotlin)."
 publish_to: 'none'
-version: 1.0.0+3
+version: 1.0.1+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

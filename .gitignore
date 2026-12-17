@@ -11,3 +11,5 @@ android/key.properties
 .flutter-plugins-dependencies
 android/app/src/main/java/io/flutter/plugins/
 android/.gradle/
+
+*.jks

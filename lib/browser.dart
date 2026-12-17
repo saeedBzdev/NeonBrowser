@@ -896,14 +896,11 @@ class _BrowserScreenState extends State<BrowserScreen>
                 final c = (_editing || _finding || blank)
                     ? 0.0
                     : _collapse.value.clamp(0.0, 1.0);
-                final barH = _fullscreen
-                    ? 0.0
-                    : ui.lerpDouble(_barFull, _barCompact, c)!;
                 // The page keeps one height and slides under the bar as it
                 // collapses (no WebView resize per frame).
+                // Edge to edge: the page runs under the status bar and the
+                // floating glass bar (no opaque strip behind the buttons).
                 final pageH = mq.size.height -
-                    top -
-                    (_fullscreen ? 0 : _barCompact) -
                     (_editing || _finding ? 0 : mq.viewInsets.bottom);
                 return Stack(
                   // Expand: a non-positioned empty child (no suggestions)
@@ -917,9 +914,31 @@ class _BrowserScreenState extends State<BrowserScreen>
                       Positioned(
                         left: 0,
                         right: 0,
-                        top: top + barH,
+                        top: 0,
                         height: pageH < 0 ? 0 : pageH,
                         child: page,
+                      ),
+                    if (!blank && !_fullscreen)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: top + 8,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black
+                                      .withValues(alpha: dark ? 0.28 : 0.12),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     if (_editing)
                       Positioned.fill(

@@ -24,12 +24,26 @@ android {
         versionName = flutter.versionName
     }
 
+    // Fixed release key from CI secrets (decoded to app/neon.jks); falls back
+    // to the debug key when the env vars are missing (local builds).
+    val ksFile = file("neon.jks")
+    val ksPass = System.getenv("KEYSTORE_PASSWORD")
+    val hasRelease = ksFile.exists() && !ksPass.isNullOrEmpty()
+    signingConfigs {
+        if (hasRelease) {
+            create("release") {
+                storeFile = ksFile
+                storePassword = ksPass
+                storeType = "pkcs12"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "neon"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: ksPass
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Demo signing with the debug key so `flutter build apk --release`
-            // works out of the box. Replace with Saeed's own keystore for a
-            // real release.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasRelease) "release" else "debug")
         }
     }
 }
