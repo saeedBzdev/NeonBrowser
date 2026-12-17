@@ -310,17 +310,17 @@ object Browser {
                     val list = Downloads.list(act)
                     main.post { result.success(list) }
                 }.start()
-                "openDownload" -> result.success(
-                    Downloads.open(act, (call.argument<Number>("downloadId") ?: 0).toLong())
-                )
-                "removeDownload" -> result.success(
-                    Downloads.remove(act, (call.argument<Number>("downloadId") ?: 0).toLong())
-                )
+                "openDownload" -> result.success(Downloads.open(act, dlId(call)))
+                "removeDownload" -> result.success(Downloads.remove(act, dlId(call)))
+                "pauseDownload" -> result.success(Downloads.pause(act, dlId(call)))
+                "resumeDownload" -> result.success(Downloads.resume(act, dlId(call)))
+                "cancelDownload" -> result.success(Downloads.cancel(act, dlId(call)))
                 "download" -> {
                     val url = call.argument<String>("url") ?: ""
+                    act.askNotificationPermission()
                     val name = Downloads.start(
                         act, url, tab?.webView?.settings?.userAgentString, null, null,
-                        tab?.cookieManager
+                        tab?.cookieManager, tab?.incognito ?: false
                     )
                     if (name != null) emit("download", id, mapOf("name" to name))
                     else emit("downloadFailed", id, mapOf("url" to url))
@@ -348,6 +348,20 @@ object Browser {
                         "prepared" to (VpnService.prepare(act) == null)
                     )
                 )
+                // ---- Passwords ----
+                "pwList" -> result.success(Passwords.list(act))
+                "pwReveal" -> result.success(Passwords.reveal(act, credId(call)))
+                "pwUpdate" -> result.success(
+                    Passwords.update(
+                        act, credId(call), call.argument<String>("username") ?: "",
+                        call.argument<String>("password")
+                    )
+                )
+                "pwDelete" -> result.success(Passwords.delete(act, credId(call)))
+                "pwSaveOffered" -> result.success(tab?.saveOffered() ?: false)
+                "pwDismissOffered" -> { tab?.dismissOffered(); result.success(null) }
+                "pwFill" -> result.success(tab?.fill(credId(call)) ?: false)
+                "deviceAuth" -> act.deviceAuth(call.argument<String>("title") ?: "", result)
                 "initialUrl" -> {
                     val u = act.takeInitialUrl()
                     result.success(u)
@@ -359,6 +373,9 @@ object Browser {
         }
     }
 }
+
+private fun dlId(call: MethodCall): Long = (call.argument<Number>("downloadId") ?: 0).toLong()
+private fun credId(call: MethodCall): Long = (call.argument<Number>("credId") ?: 0).toLong()
 
 /** Version of the Chromium engine (Android System WebView) in use. */
 object WebViewInfo {

@@ -1,6 +1,13 @@
 package com.saeedbz.neonbrowser
 
+import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
@@ -23,12 +30,15 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_FILE_CHOOSER = 7101
         private const val REQUEST_VPN = 7102
         private const val REQUEST_WALLPAPER = 7103
+        private const val REQUEST_AUTH = 7104
+        private const val REQUEST_NOTIFY = 7105
     }
 
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var vpnResult: MethodChannel.Result? = null
     private var wallpaperResult: MethodChannel.Result? = null
     private var initialUrl: String? = null
+    private var authResult: MethodChannel.Result? = null
 
     var fullscreenView: View? = null
         private set
@@ -162,6 +172,71 @@ class MainActivity : FlutterActivity() {
         fullscreenExit = null
     }
 
+    /** Android 13+: the download progress notification needs this. */
+    fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            try {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFY)
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
+    }
+
+    /**
+     * Device authentication before a saved password is shown: biometrics
+     * or the screen lock. Replies "ok", "fail" or "noLock".
+     */
+    fun deviceAuth(title: String, result: MethodChannel.Result) {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (!km.isDeviceSecure) {
+            result.success("noLock")
+            return
+        }
+        authResult?.success("fail")
+        authResult = result
+        fun reply(ok: Boolean) {
+            val r = authResult ?: return
+            authResult = null
+            if (ok) Passwords.markAuthenticated()
+            r.success(if (ok) "ok" else "fail")
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val builder = BiometricPrompt.Builder(this).setTitle(title.ifEmpty { "NeonBrowser" })
+                if (Build.VERSION.SDK_INT >= 30) {
+                    builder.setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    builder.setDeviceCredentialAllowed(true)
+                }
+                builder.build().authenticate(
+                    CancellationSignal(), mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) = reply(true)
+                        override fun onAuthenticationError(code: Int, msg: CharSequence?) = reply(false)
+                    }
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val intent = km.createConfirmDeviceCredentialIntent(title, null)
+                if (intent == null) {
+                    reply(true)
+                } else {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, REQUEST_AUTH)
+                }
+            }
+        } catch (e: Exception) {
+            reply(false)
+        }
+    }
+
     fun startTrackerVpn(result: MethodChannel.Result) {
         val prepare = try {
             VpnService.prepare(this)
@@ -221,6 +296,13 @@ class MainActivity : FlutterActivity() {
                 val cb = fileCallback
                 fileCallback = null
                 cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            }
+            REQUEST_AUTH -> {
+                val r = authResult
+                authResult = null
+                val ok = resultCode == Activity.RESULT_OK
+                if (ok) Passwords.markAuthenticated()
+                r?.success(if (ok) "ok" else "fail")
             }
             REQUEST_VPN -> {
                 val ok = resultCode == Activity.RESULT_OK

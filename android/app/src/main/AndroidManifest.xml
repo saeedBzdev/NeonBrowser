@@ -3,10 +3,12 @@
          (Chromium). No analytics, no crash reporters, no telemetry SDKs. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Downloads on Android 7-9 go to the app's own external folder, so no
-         storage permission is requested; DownloadManager posts its own
-         notification. -->
+    <!-- Downloads on Android 7-9 go to the app's own external folder and on
+         10+ to MediaStore Downloads, so no storage permission is requested. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Own downloader (pause/resume) runs as a data-sync foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <queries>
         <intent>
@@ -70,6 +72,22 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Opens finished downloads on Android 7-9 (app external folder). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- No telemetry: opt this app's WebView out of Google usage and
              crash metrics. -->

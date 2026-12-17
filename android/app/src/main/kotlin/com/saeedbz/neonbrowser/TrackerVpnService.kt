@@ -22,7 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * straight to the network. Each query is parsed: tracker domains (same
  * EasyList/EasyPrivacy list as the browser) are answered locally with
  * 0.0.0.0 / :: (NXDOMAIN for other record types); the rest is forwarded
- * over UDP to Quad9 (9.9.9.9) from a protected socket. Nothing leaves the
+ * over DNS-over-HTTPS to the provider chosen in Settings (Quad9 by
+ * default), falling back to plain UDP to 9.9.9.9 from a protected socket
+ * when DoH fails. Nothing leaves the
  * phone except the forwarded queries.
  *
  * Limits: apps with their own DoH/DoT or hard-coded DNS, and Android
@@ -165,6 +167,14 @@ class TrackerVpnService : VpnService() {
         }
         val executor = pool ?: return
         executor.execute {
+            // Encrypted first: the chosen DoH provider (this app is outside
+            // the tunnel, so its HTTPS goes straight out).
+            val viaDoh = Doh.query(query)
+            if (viaDoh != null && viaDoh.size >= 12) {
+                forwarded.incrementAndGet()
+                write(output, DnsPackets.ipUdp(dstIp, srcIp, 53, srcPort, viaDoh))
+                return@execute
+            }
             try {
                 DatagramSocket().use { sock ->
                     protect(sock)

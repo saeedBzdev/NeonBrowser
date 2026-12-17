@@ -115,4 +115,71 @@ object Scripts {
   return 'loading';
 })()
 """
+
+    /** Shared helpers for the password scripts (no globals left behind). */
+    private const val PW_HELPERS = """
+  function vis(e){ return !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length)); }
+  function pws(){ return Array.prototype.filter.call(document.querySelectorAll('input[type=password]'), vis); }
+  function userFor(pw){
+    var scope = pw.form || document;
+    var all = Array.prototype.slice.call(scope.querySelectorAll('input'));
+    var i = all.indexOf(pw);
+    for (var k = i - 1; k >= 0; k--) {
+      var t = (all[k].getAttribute('type') || 'text').toLowerCase();
+      if ((t === 'text' || t === 'email' || t === 'tel') && vis(all[k])) return all[k];
+    }
+    var a = scope.querySelector('input[autocomplete~=username],input[type=email],input[name*=user i],input[name*=login i]');
+    return vis(a) ? a : null;
+  }
+"""
+
+    /**
+     * Login form watcher, run in the main frame after each page load.
+     * Reports a submitted username/password to the native bridge (which
+     * keeps it in memory and asks the user whether to save it), and tells
+     * it when a password field shows up so saved logins can be filled.
+     */
+    const val PASSWORD_WATCH = """
+(function(){
+  if (window.top !== window || window.__neonPwW) return; window.__neonPwW = true;
+  var B = window.__neonPw; if (!B) return;
+""" + PW_HELPERS + """
+  function capture(){
+    var list = pws(), pw = null;
+    for (var i = 0; i < list.length; i++) if (list[i].value) { pw = list[i]; break; }
+    if (!pw) return;
+    var u = userFor(pw);
+    try { B.submit(u ? u.value : '', pw.value); } catch (e) {}
+  }
+  document.addEventListener('submit', capture, true);
+  document.addEventListener('keydown', function(e){ if (e.key === 'Enter' && e.target && e.target.type === 'password') capture(); }, true);
+  document.addEventListener('click', function(e){
+    var b = e.target && e.target.closest ? e.target.closest('button,input[type=submit],input[type=button],[role=button]') : null;
+    if (!b) return;
+    var t = (b.getAttribute('type') || '').toLowerCase();
+    if (t === 'submit' || b.form || /log|sign|next|continue|submit|enter|ورود|بعدی/i.test(b.textContent || b.value || '')) capture();
+  }, true);
+  function check(){ if (pws().length) { try { B.ready(); } catch (e) {} return true; } return false; }
+  if (!check()) {
+    var mo = new MutationObserver(function(){ if (check()) mo.disconnect(); });
+    mo.observe(document.documentElement, {childList: true, subtree: true});
+    setTimeout(function(){ mo.disconnect(); }, 20000);
+  }
+})();
+"""
+
+    /** Fills [user]/[pass] (already JSON-quoted) into the first login form. */
+    fun passwordFill(user: String, pass: String): String = """
+(function(U, P){
+""" + PW_HELPERS + """
+  var list = pws(); if (!list.length) return false;
+  var pw = list[0], u = userFor(pw);
+  var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  function put(el, v){ el.focus(); setter.call(el, v); el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); }
+  if (u && U) put(u, U);
+  put(pw, P); pw.blur();
+  return true;
+})($user, $pass);
+"""
 }
+

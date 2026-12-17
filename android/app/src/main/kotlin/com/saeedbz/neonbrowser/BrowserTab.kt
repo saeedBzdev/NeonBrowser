@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -112,7 +113,8 @@ class BrowserTab(
         webView.webViewClient = Client()
         webView.webChromeClient = chrome
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            val name = Downloads.start(activity, url, userAgent, contentDisposition, mimeType, cookieManager)
+            activity.askNotificationPermission()
+            val name = Downloads.start(activity, url, userAgent, contentDisposition, mimeType, cookieManager, incognito)
             if (name != null) {
                 Browser.emit("download", id, mapOf("name" to name))
             } else {
@@ -125,6 +127,91 @@ class BrowserTab(
             if (done) Browser.emit("find", id, mapOf("active" to active, "total" to total))
         }
         applyAntiFingerprint()
+        webView.addJavascriptInterface(PwBridge(), "__neonPw")
+    }
+
+    // ---- Passwords (see Passwords.kt / Scripts.PASSWORD_WATCH) ----
+
+    /** Captured on submit; kept in memory only until offered. */
+    private var pendingCred: Triple<String, String, String>? = null
+    /** Offered to the user, waiting for "Save". */
+    private var offeredCred: Triple<String, String, String>? = null
+    private var filledThisPage = false
+    private val offerLater = Runnable { offerPending() }
+
+    private inner class PwBridge {
+        @JavascriptInterface
+        fun submit(user: String?, pass: String?) {
+            val u = user ?: ""
+            val p = pass ?: ""
+            if (p.isEmpty() || p.length > 512 || u.length > 512) return
+            main.post {
+                val url = webView.url ?: return@post
+                if (!url.startsWith("http")) return@post
+                pendingCred = Triple(url, u, p)
+                main.removeCallbacks(offerLater)
+                main.postDelayed(offerLater, 3500)
+            }
+        }
+
+        @JavascriptInterface
+        fun ready() {
+            main.post { autofill() }
+        }
+    }
+
+    private fun offerPending() {
+        main.removeCallbacks(offerLater)
+        val cred = pendingCred ?: return
+        pendingCred = null
+        if (incognito || !BrowserConfig.passwords) return
+        val st = Passwords.status(activity, cred.first, cred.second, cred.third)
+        if (st < 0) return
+        offeredCred = cred
+        Browser.emit(
+            "pwOffer", id,
+            mapOf("site" to Passwords.siteOf(cred.first), "username" to cred.second, "update" to (st == 1))
+        )
+    }
+
+    fun saveOffered(): Boolean {
+        val cred = offeredCred ?: return false
+        offeredCred = null
+        Passwords.save(activity, cred.first, cred.second, cred.third)
+        return true
+    }
+
+    fun dismissOffered() {
+        offeredCred = null
+    }
+
+    private fun autofill() {
+        if (filledThisPage || !BrowserConfig.passwords) return
+        val url = webView.url ?: return
+        val entries = Passwords.forUrl(activity, url)
+        if (entries.isEmpty()) return
+        filledThisPage = true
+        if (entries.size == 1) {
+            fill(entries[0].id)
+        } else {
+            Browser.emit(
+                "pwChoose", id,
+                mapOf(
+                    "site" to Passwords.siteOf(url),
+                    "accounts" to entries.map { mapOf("id" to it.id, "username" to it.username) }
+                )
+            )
+        }
+    }
+
+    fun fill(credId: Long): Boolean {
+        val url = webView.url ?: return false
+        val e = Passwords.forUrl(activity, url).firstOrNull { it.id == credId } ?: return false
+        webView.evaluateJavascript(
+            Scripts.passwordFill(org.json.JSONObject.quote(e.username), org.json.JSONObject.quote(e.password)),
+            null
+        )
+        return true
     }
 
     /** Re-applies settings after the user changed them in Settings. */
@@ -345,6 +432,8 @@ class BrowserTab(
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            offerPending()
+            filledThisPage = false
             Uri.parse(url ?: "").host?.let { pageHost = it.lowercase() }
             if (BrowserConfig.antiFingerprint &&
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -356,10 +445,14 @@ class BrowserTab(
 
         override fun onPageFinished(view: WebView, url: String?) {
             pendingHttpFallback = null
+            if (BrowserConfig.passwords && BrowserConfig.javascript) {
+                view.evaluateJavascript(Scripts.PASSWORD_WATCH, null)
+            }
             Browser.emit("finished", id, state() + mapOf("url" to (url ?: "")))
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (pendingCred != null && !isReload) offerPending()
             Browser.emit("url", id, state() + mapOf("url" to (url ?: "")))
         }
 

@@ -21,6 +21,10 @@ object BrowserConfig {
     @Volatile var devTools = false
     @Volatile var blockThirdPartyCookies = true
     @Volatile var javascript = true
+    @Volatile var passwords = true
+    /** DoH provider id (see Doh.PROVIDERS) and the user's own URL for "custom". */
+    @Volatile var dohProvider = "quad9"
+    @Volatile var dohCustom = ""
     /** Page hosts where tracker blocking is switched off by the user. */
     @Volatile var allowlist: Set<String> = emptySet()
 
@@ -33,6 +37,9 @@ object BrowserConfig {
         devTools = prefs.getBoolean("devTools", false)
         blockThirdPartyCookies = prefs.getBoolean("blockThirdPartyCookies", true)
         javascript = prefs.getBoolean("javascript", true)
+        passwords = prefs.getBoolean("savePasswords", true)
+        dohProvider = prefs.getString("dohProvider", "quad9") ?: "quad9"
+        dohCustom = prefs.getString("dohCustom", "") ?: ""
         allowlist = parseList(prefs.getString("siteAllowlist", null))
     }
 

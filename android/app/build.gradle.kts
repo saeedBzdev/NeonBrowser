@@ -42,6 +42,8 @@ dependencies {
     // Modern WebView APIs (profiles for private tabs, document-start
     // scripts, algorithmic darkening) on top of the system WebView.
     implementation("androidx.webkit:webkit:1.18.0")
+    // NotificationCompat / ServiceCompat / FileProvider for the downloader.
+    implementation("androidx.core:core-ktx:1.13.1")
     // DNS over HTTPS (Quad9) for intercepted GET requests.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
