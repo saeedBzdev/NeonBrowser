@@ -1,0 +1,402 @@
+package com.saeedbz.neonbrowser
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewDatabase
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewFeature
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Native side of the browser: tab registry, the `neon_browser/web`
+ * MethodChannel (commands from Dart, events back to Dart) and the
+ * platform-view factory that shows a tab's WebView inside Flutter
+ * (Texture Layer Hybrid Composition, so Flutter's glass blur works on top
+ * of web content).
+ */
+object Browser {
+    const val CHANNEL = "neon_browser/web"
+    const val VIEW_TYPE = "neon_browser/webview"
+    const val INCOGNITO_PROFILE = "neon_incognito"
+
+    private val main = Handler(Looper.getMainLooper())
+    private var channel: MethodChannel? = null
+    private var prefs: SharedPreferences? = null
+    private var activity: MainActivity? = null
+    val tabs = HashMap<Int, BrowserTab>()
+    val httpExceptions: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private val blockedTotal = AtomicLong(0)
+
+    val privateProfilesSupported: Boolean by lazy {
+        try {
+            WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    @Volatile private var incognitoCookieManager: CookieManager? = null
+
+    fun incognitoCookies(): CookieManager? {
+        if (!privateProfilesSupported) return CookieManager.getInstance()
+        return incognitoCookieManager
+    }
+
+    fun attach(act: MainActivity, messenger: BinaryMessenger, sharedPrefs: SharedPreferences) {
+        activity = act
+        prefs = sharedPrefs
+        BrowserConfig.load(sharedPrefs)
+        blockedTotal.set(sharedPrefs.getLong("native_blockedTotal", 0L))
+        WebView.setWebContentsDebuggingEnabled(BrowserConfig.devTools)
+        Thread { TrackerBlocker.load(act) }.start()
+        // A private profile left over from a killed process is wiped.
+        if (tabs.values.none { it.incognito }) deleteIncognitoProfile()
+        val ch = MethodChannel(messenger, CHANNEL)
+        ch.setMethodCallHandler { call, result -> handle(call, result) }
+        channel = ch
+    }
+
+    fun detach() {
+        tabs.values.toList().forEach { it.destroy() }
+        tabs.clear()
+        channel?.setMethodCallHandler(null)
+        channel = null
+        activity = null
+        persistTotal()
+    }
+
+    fun emit(type: String, tabId: Int, data: Map<String, Any?> = emptyMap()) {
+        val payload = HashMap<String, Any?>(data)
+        payload["type"] = type
+        payload["id"] = tabId
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            channel?.invokeMethod("event", payload)
+        } else {
+            main.post { channel?.invokeMethod("event", payload) }
+        }
+    }
+
+    fun countBlocked() {
+        val n = blockedTotal.incrementAndGet()
+        if (n % 25L == 0L) main.post { persistTotal() }
+    }
+
+    private fun persistTotal() {
+        prefs?.edit()?.putLong("native_blockedTotal", blockedTotal.get())?.apply()
+    }
+
+    fun getOrCreate(act: MainActivity, id: Int, incognito: Boolean, url: String?, desktop: Boolean): BrowserTab {
+        tabs[id]?.let { return it }
+        if (incognito && privateProfilesSupported && incognitoCookieManager == null) {
+            try {
+                incognitoCookieManager =
+                    ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE).cookieManager
+            } catch (e: Exception) {
+                incognitoCookieManager = null
+            }
+        }
+        val tab = BrowserTab(id, incognito, act, desktop)
+        tabs[id] = tab
+        if (!url.isNullOrEmpty()) tab.load(url)
+        return tab
+    }
+
+    private fun closeTab(id: Int) {
+        val tab = tabs.remove(id) ?: return
+        tab.destroy()
+        if (tab.incognito && tabs.values.none { it.incognito }) {
+            // Last private tab gone: its cookies, storage and cache go too.
+            main.postDelayed({ if (tabs.values.none { it.incognito }) deleteIncognitoProfile() }, 600)
+        }
+    }
+
+    private fun deleteIncognitoProfile() {
+        if (!privateProfilesSupported) return
+        try {
+            val store = ProfileStore.getInstance()
+            store.getProfile(INCOGNITO_PROFILE)?.let { profile ->
+                try {
+                    profile.cookieManager.removeAllCookies(null)
+                    profile.webStorage.deleteAllData()
+                } catch (e: Exception) {
+                    // ignore
+                }
+            }
+            store.deleteProfile(INCOGNITO_PROFILE)
+        } catch (e: Exception) {
+            // Still in use: wiped again next time.
+        }
+        incognitoCookieManager = null
+    }
+
+    /** Fire button: every tab, cookie, cache, storage and permission. */
+    private fun clearAllData(ctx: Context, done: () -> Unit) {
+        tabs.values.toList().forEach { it.destroy() }
+        tabs.clear()
+        httpExceptions.clear()
+        try {
+            val tmp = WebView(ctx)
+            tmp.clearCache(true)
+            tmp.clearFormData()
+            tmp.clearHistory()
+            tmp.destroy()
+        } catch (e: Exception) {
+            // ignore
+        }
+        try {
+            WebStorage.getInstance().deleteAllData()
+            GeolocationPermissions.getInstance().clearAll()
+            WebViewDatabase.getInstance(ctx).clearHttpAuthUsernamePassword()
+        } catch (e: Exception) {
+            // ignore
+        }
+        deleteIncognitoProfile()
+        try {
+            CookieManager.getInstance().removeAllCookies {
+                CookieManager.getInstance().flush()
+                done()
+            }
+        } catch (e: Exception) {
+            done()
+        }
+    }
+
+    fun openExternal(ctx: Context, tab: BrowserTab, url: String) {
+        try {
+            val intent = if (url.startsWith("intent:")) {
+                Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                ctx.startActivity(intent)
+            } catch (e: ActivityNotFoundException) {
+                val fallback = intent.getStringExtra("browser_fallback_url")
+                if (!fallback.isNullOrEmpty() &&
+                    (fallback.startsWith("https://") || fallback.startsWith("http://"))
+                ) {
+                    tab.load(fallback)
+                } else {
+                    emit("noApp", tab.id, mapOf("url" to url))
+                }
+            }
+        } catch (e: Exception) {
+            emit("noApp", tab.id, mapOf("url" to url))
+        }
+    }
+
+    private fun share(ctx: Context, url: String, title: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+            if (title.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, title)
+        }
+        ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun handle(call: MethodCall, result: MethodChannel.Result) {
+        val act = activity
+        if (act == null) {
+            result.error("NO_ACTIVITY", "Browser is not attached", null)
+            return
+        }
+        val id = call.argument<Int>("id") ?: -1
+        val tab = tabs[id]
+        try {
+            when (call.method) {
+                "load" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    tab?.load(url)
+                    result.success(tab != null)
+                }
+                "loadInsecure" -> {
+                    tab?.loadInsecure(call.argument<String>("url") ?: "")
+                    result.success(tab != null)
+                }
+                "reload" -> { tab?.webView?.reload(); result.success(null) }
+                "stop" -> { tab?.webView?.stopLoading(); result.success(null) }
+                "goBack" -> {
+                    val wv = tab?.webView
+                    if (wv != null && wv.canGoBack()) { wv.goBack(); result.success(true) } else result.success(false)
+                }
+                "goForward" -> {
+                    val wv = tab?.webView
+                    if (wv != null && wv.canGoForward()) { wv.goForward(); result.success(true) } else result.success(false)
+                }
+                "state" -> result.success(tab?.state())
+                "close" -> { closeTab(id); result.success(null) }
+                "closeAll" -> {
+                    tabs.keys.toList().forEach { closeTab(it) }
+                    result.success(null)
+                }
+                "find" -> {
+                    val q = call.argument<String>("query") ?: ""
+                    if (q.isEmpty()) tab?.webView?.clearMatches() else tab?.webView?.findAllAsync(q)
+                    result.success(null)
+                }
+                "findNext" -> {
+                    tab?.webView?.findNext(call.argument<Boolean>("forward") ?: true)
+                    result.success(null)
+                }
+                "clearFind" -> { tab?.webView?.clearMatches(); result.success(null) }
+                "setDesktop" -> {
+                    tab?.setDesktop(call.argument<Boolean>("on") ?: false)
+                    result.success(null)
+                }
+                "reader" -> {
+                    val wv = tab?.webView
+                    if (wv == null) result.success(null)
+                    else wv.evaluateJavascript(Scripts.READER) { value -> result.success(value) }
+                }
+                "eruda" -> {
+                    val wv = tab?.webView
+                    if (wv == null) result.success(false)
+                    else wv.evaluateJavascript(Scripts.ERUDA) { result.success(true) }
+                }
+                "snapshot" -> result.success(tab?.snapshot())
+                "share" -> {
+                    share(act, call.argument<String>("url") ?: "", call.argument<String>("title") ?: "")
+                    result.success(true)
+                }
+                "openExternal" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val t = tab
+                    if (t != null) openExternal(act, t, url)
+                    result.success(null)
+                }
+                "applySettings" -> {
+                    prefs?.let { BrowserConfig.load(it) }
+                    WebView.setWebContentsDebuggingEnabled(BrowserConfig.devTools)
+                    tabs.values.forEach { it.applySettings() }
+                    result.success(null)
+                }
+                "clearAll" -> {
+                    blockedTotal.set(0)
+                    persistTotal()
+                    clearAllData(act) { main.post { result.success(true) } }
+                }
+                "exitFullscreen" -> result.success(tabs.values.any { it.exitFullscreen() })
+                "blockedTotal" -> result.success(blockedTotal.get())
+                "blocklistSize" -> result.success(TrackerBlocker.size)
+                "privateSupported" -> result.success(privateProfilesSupported)
+                "darkeningSupported" -> result.success(
+                    WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+                )
+                "engineVersion" -> result.success(WebViewInfo.version(act))
+                "downloads" -> Thread {
+                    val list = Downloads.list(act)
+                    main.post { result.success(list) }
+                }.start()
+                "openDownload" -> result.success(
+                    Downloads.open(act, (call.argument<Number>("downloadId") ?: 0).toLong())
+                )
+                "removeDownload" -> result.success(
+                    Downloads.remove(act, (call.argument<Number>("downloadId") ?: 0).toLong())
+                )
+                "download" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val name = Downloads.start(
+                        act, url, tab?.webView?.settings?.userAgentString, null, null,
+                        tab?.cookieManager
+                    )
+                    if (name != null) emit("download", id, mapOf("name" to name))
+                    else emit("downloadFailed", id, mapOf("url" to url))
+                    result.success(name != null)
+                }
+                "moveToBack" -> result.success(act.moveTaskToBack(true))
+                "openDefaultApps" -> {
+                    try {
+                        act.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    } catch (e: Exception) {
+                        // Some ROMs have no such screen.
+                    }
+                    result.success(null)
+                }
+                "vpnStart" -> act.startTrackerVpn(result)
+                "vpnStop" -> {
+                    TrackerVpnService.stop(act)
+                    result.success(true)
+                }
+                "vpnStatus" -> result.success(
+                    mapOf(
+                        "running" to TrackerVpnService.running,
+                        "blocked" to TrackerVpnService.blocked.get(),
+                        "forwarded" to TrackerVpnService.forwarded.get(),
+                        "prepared" to (VpnService.prepare(act) == null)
+                    )
+                )
+                "initialUrl" -> {
+                    val u = act.takeInitialUrl()
+                    result.success(u)
+                }
+                else -> result.notImplemented()
+            }
+        } catch (e: Exception) {
+            result.error("ERROR", e.message, null)
+        }
+    }
+}
+
+/** Version of the Chromium engine (Android System WebView) in use. */
+object WebViewInfo {
+    fun version(ctx: Context): String {
+        return try {
+            val pkg = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(ctx)
+            if (pkg != null) "${pkg.packageName} ${pkg.versionName}" else ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+}
+
+/**
+ * Shows tab [creationParams.tabId]'s WebView. The WebView outlives the
+ * platform view: on dispose it is only detached, so switching tabs keeps
+ * each page, its scroll position and history.
+ */
+class NeonWebViewFactory(private val activity: MainActivity) :
+    PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+
+    override fun create(context: Context?, viewId: Int, args: Any?): PlatformView {
+        val params = args as? Map<*, *>
+        val tabId = (params?.get("tabId") as? Number)?.toInt() ?: -1
+        val incognito = params?.get("incognito") as? Boolean ?: false
+        val desktop = params?.get("desktop") as? Boolean ?: false
+        val url = params?.get("url") as? String
+        val tab = Browser.getOrCreate(activity, tabId, incognito, url, desktop)
+        tab.detach()
+        tab.ownerViewId = viewId
+        return object : PlatformView {
+            override fun getView(): View = tab.webView
+            override fun dispose() {
+                if (tab.ownerViewId == viewId) {
+                    tab.detach()
+                    tab.ownerViewId = -1
+                }
+            }
+        }
+    }
+}

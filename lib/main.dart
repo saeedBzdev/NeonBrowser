@@ -1,0 +1,706 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' as io;
+import 'dart:ui' as ui;
+
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'i18n.dart';
+
+part 'motion.dart';
+part 'ui_kit.dart';
+part 'web_bridge.dart';
+part 'browser.dart';
+part 'tabs.dart';
+part 'pages.dart';
+part 'settings_page.dart';
+
+/// NeonBrowser — a private Android browser on the Chromium engine
+/// (Android System WebView), dressed like the other Neon apps: iOS 26
+/// liquid glass chrome, a floating search dock that collapses on scroll,
+/// three skins, wallpapers, dark/light, Persian (RTL) and English.
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    systemNavigationBarColor: Colors.transparent,
+  ));
+  WebBridge.init();
+  runApp(const NeonBrowserApp());
+}
+
+/// Last touch position (glass menus open there when they have no anchor).
+Offset? lastPointerDown;
+
+// ---------------------------------------------------------------------------
+// Settings persistence (Kotlin SharedPreferences "neon_browser_settings")
+// ---------------------------------------------------------------------------
+
+class SettingsBridge {
+  static const _bridge = MethodChannel('neon_browser/settings');
+
+  static Future<Map<String, Object?>> loadAll() async {
+    try {
+      final raw = await _bridge.invokeMapMethod<String, Object?>('getAll');
+      return raw ?? {};
+    } on PlatformException {
+      return {};
+    } on MissingPluginException {
+      return {};
+    }
+  }
+
+  static Future<void> save(String key, Object value) async {
+    try {
+      await _bridge.invokeMethod('set', {'key': key, 'value': value});
+    } on PlatformException {
+      // Settings still apply for this session.
+    } on MissingPluginException {
+      // Non-Android host: in-memory only.
+    }
+  }
+
+  static Future<String?> pickWallpaper() async {
+    try {
+      final path = await _bridge.invokeMethod<String>('pickWallpaper');
+      return (path == null || path.isEmpty) ? null : path;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<Map<String, Object?>?> appInfo() async {
+    try {
+      return await _bridge.invokeMapMethod<String, Object?>('appInfo');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// App settings
+// ---------------------------------------------------------------------------
+
+class SearchEngine {
+  final String id;
+  final String name;
+  final String url; // %s = query
+  const SearchEngine(this.id, this.name, this.url);
+
+  static const all = [
+    SearchEngine('ddg', 'DuckDuckGo', 'https://duckduckgo.com/?q=%s'),
+    SearchEngine('google', 'Google', 'https://www.google.com/search?q=%s'),
+    SearchEngine('brave', 'Brave Search', 'https://search.brave.com/search?q=%s'),
+    SearchEngine(
+        'startpage', 'Startpage', 'https://www.startpage.com/do/search?q=%s'),
+  ];
+
+  static SearchEngine byId(String id) =>
+      all.firstWhere((e) => e.id == id, orElse: () => all.first);
+
+  String queryUrl(String q) =>
+      url.replaceFirst('%s', Uri.encodeQueryComponent(q));
+}
+
+class AppSettings extends ChangeNotifier {
+  // --- Look (same model as Neon Message) ---
+  ThemeMode themeMode = ThemeMode.system;
+  String language = 'fa'; // Persian default; fa | en
+  int accentIndex = 0;
+  double glass = 0.75;
+  String wallpaper = 'ios26';
+  String wallpaperPath = '';
+  int skin = 0; // 0 Liquid Glass, 1 Minimal, 2 Neon
+
+  // --- Search ---
+  String searchEngine = 'ddg';
+  bool suggestions = true;
+
+  // --- Privacy (keys mirrored in Kotlin BrowserConfig) ---
+  bool blockTrackers = true;
+  bool httpsOnly = true;
+  bool doh = false;
+  bool antiFingerprint = false;
+  bool webDark = false;
+  bool devTools = false;
+  bool blockThirdPartyCookies = true;
+  bool javascript = true;
+  Set<String> siteAllowlist = {};
+  bool appTrackingProtection = false;
+
+  static const wallpapers = ['ios26', 'white', 'grey', 'dark', 'aurora'];
+  static const skinAccents = [0, 3, 5];
+  static const accents = <Color>[
+    Color(0xFF0A84FF),
+    Color(0xFFBF5AF2),
+    Color(0xFFFF375F),
+    Color(0xFF30D158),
+    Color(0xFFFF9F0A),
+    Color(0xFF64D2FF),
+  ];
+
+  Color get accent => accents[accentIndex % accents.length];
+  Strings get t => Strings.of(language);
+  SearchEngine get engine => SearchEngine.byId(searchEngine);
+
+  ThemeMode get effectiveThemeMode {
+    if (skin == 2) return ThemeMode.dark;
+    if (wallpaper == 'white' || wallpaper == 'grey') return ThemeMode.light;
+    if (wallpaper == 'dark') return ThemeMode.dark;
+    return themeMode;
+  }
+
+  Future<Map<String, Object?>> load() async {
+    final m = await SettingsBridge.loadAll();
+    themeMode = switch (m['themeMode']) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    final lang = m['language'] as String?;
+    language = (lang == 'fa' || lang == 'en') ? lang! : language;
+    accentIndex = (m['accentIndex'] as num?)?.toInt() ?? accentIndex;
+    glass = (m['glass'] as num?)?.toDouble() ?? glass;
+    wallpaper = (m['wallpaper'] as String?) ?? wallpaper;
+    wallpaperPath = (m['wallpaperPath'] as String?) ?? wallpaperPath;
+    if (wallpaper == 'custom' && wallpaperPath.isEmpty) wallpaper = 'ios26';
+    skin = ((m['skin'] as num?)?.toInt() ?? skin).clamp(0, 2);
+    Skin.id = skin;
+    searchEngine = (m['searchEngine'] as String?) ?? searchEngine;
+    suggestions = (m['suggestions'] as bool?) ?? suggestions;
+    blockTrackers = (m['blockTrackers'] as bool?) ?? blockTrackers;
+    httpsOnly = (m['httpsOnly'] as bool?) ?? httpsOnly;
+    doh = (m['doh'] as bool?) ?? doh;
+    antiFingerprint = (m['antiFingerprint'] as bool?) ?? antiFingerprint;
+    webDark = (m['webDark'] as bool?) ?? webDark;
+    devTools = (m['devTools'] as bool?) ?? devTools;
+    blockThirdPartyCookies =
+        (m['blockThirdPartyCookies'] as bool?) ?? blockThirdPartyCookies;
+    javascript = (m['javascript'] as bool?) ?? javascript;
+    siteAllowlist = decodeStringList(m['siteAllowlist']).toSet();
+    appTrackingProtection =
+        (m['appTrackingProtection'] as bool?) ?? appTrackingProtection;
+    notifyListeners();
+    return m;
+  }
+
+  void _set(String key, Object value, void Function() apply,
+      {bool native = false}) {
+    apply();
+    notifyListeners();
+    final saved = SettingsBridge.save(key, value);
+    if (native) saved.then((_) => WebBridge.applySettings());
+  }
+
+  void setTheme(ThemeMode mode) => _set(
+      'themeMode',
+      switch (mode) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+      },
+      () => themeMode = mode);
+  void setLanguage(String code) =>
+      _set('language', code, () => language = code);
+  void setAccent(int i) => _set('accentIndex', i, () => accentIndex = i);
+  void setGlass(double v) => _set('glass', v, () => glass = v);
+  void setWallpaper(String v) => _set('wallpaper', v, () => wallpaper = v);
+  void setCustomWallpaper(String path) {
+    _set('wallpaperPath', path, () => wallpaperPath = path);
+    setWallpaper('custom');
+  }
+
+  void setSkin(int v) {
+    final prev = skin;
+    _set('skin', v, () {
+      skin = v;
+      Skin.id = v;
+    });
+    setAccent(skinAccents[v % skinAccents.length]);
+    if (v == 2 && wallpaper != 'custom') setWallpaper('aurora');
+    if (prev == 2 && v != 2 && wallpaper == 'aurora') setWallpaper('ios26');
+  }
+
+  void setSearchEngine(String id) =>
+      _set('searchEngine', id, () => searchEngine = id);
+  void setSuggestions(bool v) => _set('suggestions', v, () => suggestions = v);
+  void setBlockTrackers(bool v) =>
+      _set('blockTrackers', v, () => blockTrackers = v, native: true);
+  void setHttpsOnly(bool v) =>
+      _set('httpsOnly', v, () => httpsOnly = v, native: true);
+  void setDoh(bool v) => _set('doh', v, () => doh = v, native: true);
+  void setAntiFingerprint(bool v) =>
+      _set('antiFingerprint', v, () => antiFingerprint = v, native: true);
+  void setWebDark(bool v) =>
+      _set('webDark', v, () => webDark = v, native: true);
+  void setDevTools(bool v) =>
+      _set('devTools', v, () => devTools = v, native: true);
+  void setBlockThirdPartyCookies(bool v) => _set('blockThirdPartyCookies', v,
+      () => blockThirdPartyCookies = v,
+      native: true);
+  void setJavascript(bool v) =>
+      _set('javascript', v, () => javascript = v, native: true);
+  void setAppTrackingProtection(bool v) =>
+      _set('appTrackingProtection', v, () => appTrackingProtection = v);
+
+  bool isProtected(String host) => !siteAllowlist.contains(host);
+
+  void setSiteProtected(String host, bool protect) {
+    if (host.isEmpty) return;
+    final next = {...siteAllowlist};
+    protect ? next.remove(host) : next.add(host);
+    _set('siteAllowlist', jsonEncode(next.toList()), () => siteAllowlist = next,
+        native: true);
+  }
+}
+
+List<String> decodeStringList(Object? raw) {
+  if (raw is String && raw.isNotEmpty) {
+    try {
+      return (jsonDecode(raw) as List).map((e) => '$e').toList();
+    } catch (_) {
+      return [];
+    }
+  }
+  return [];
+}
+
+// ---------------------------------------------------------------------------
+// Browser state: tabs, history, bookmarks
+// ---------------------------------------------------------------------------
+
+class BrowserTab {
+  final int id;
+  final bool incognito;
+  String url;
+  String title;
+  int progress = 100;
+  bool loading = false;
+  bool canBack = false;
+  bool canForward = false;
+  int blocked = 0;
+  bool desktop = false;
+  Uint8List? thumb;
+
+  BrowserTab(
+      {required this.id,
+      this.incognito = false,
+      this.url = '',
+      this.title = '',
+      this.desktop = false});
+
+  bool get isBlank => url.isEmpty;
+  String get host => hostOf(url);
+  bool get secure => url.startsWith('https://');
+
+  Map<String, Object?> toJson() =>
+      {'id': id, 'url': url, 'title': title, 'desktop': desktop};
+}
+
+class PageEntry {
+  final String url;
+  String title;
+  int time;
+  PageEntry({required this.url, required this.title, required this.time});
+
+  Map<String, Object?> toJson() => {'u': url, 't': title, 'm': time};
+  static PageEntry? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final url = raw['u'];
+    if (url is! String || url.isEmpty) return null;
+    return PageEntry(
+        url: url,
+        title: (raw['t'] as String?) ?? '',
+        time: (raw['m'] as num?)?.toInt() ?? 0);
+  }
+}
+
+String hostOf(String url) {
+  final uri = Uri.tryParse(url);
+  return (uri?.host ?? '').toLowerCase();
+}
+
+/// "www.example.com" -> "example.com" for the address pill.
+String displayHost(String url) {
+  final h = hostOf(url);
+  return h.startsWith('www.') ? h.substring(4) : h;
+}
+
+class BrowserStore extends ChangeNotifier {
+  final List<BrowserTab> tabs = [];
+  int currentId = -1;
+  int _nextId = 1;
+  final List<PageEntry> history = [];
+  final List<PageEntry> bookmarks = [];
+  int totalBlocked = 0;
+  bool privateSupported = true;
+
+  /// Per-tab page events the screen reacts to (scroll, find, menus...).
+  final events = StreamController<Map<String, Object?>>.broadcast();
+
+  static const maxHistory = 1500;
+  Timer? _persistTimer;
+
+  BrowserTab? get current {
+    for (final t in tabs) {
+      if (t.id == currentId) return t;
+    }
+    return tabs.isEmpty ? null : tabs.last;
+  }
+
+  BrowserTab? byId(int id) {
+    for (final t in tabs) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  List<BrowserTab> get normalTabs => tabs.where((t) => !t.incognito).toList();
+  List<BrowserTab> get privateTabs => tabs.where((t) => t.incognito).toList();
+
+  void loadFrom(Map<String, Object?> m) {
+    tabs.clear();
+    history.clear();
+    bookmarks.clear();
+    final rawTabs = m['tabs'];
+    if (rawTabs is String && rawTabs.isNotEmpty) {
+      try {
+        for (final e in jsonDecode(rawTabs) as List) {
+          if (e is! Map) continue;
+          final id = (e['id'] as num?)?.toInt() ?? 0;
+          tabs.add(BrowserTab(
+              id: id,
+              url: (e['url'] as String?) ?? '',
+              title: (e['title'] as String?) ?? '',
+              desktop: (e['desktop'] as bool?) ?? false));
+        }
+      } catch (_) {
+        tabs.clear();
+      }
+    }
+    for (final t in tabs) {
+      if (t.id >= _nextId) _nextId = t.id + 1;
+    }
+    currentId = (m['currentTab'] as num?)?.toInt() ?? -1;
+    if (byId(currentId) == null) {
+      currentId = tabs.isEmpty ? -1 : tabs.last.id;
+    }
+    history.addAll(_decodeEntries(m['history']));
+    bookmarks.addAll(_decodeEntries(m['bookmarks']));
+    totalBlocked = (m['blockedTotal'] as num?)?.toInt() ?? 0;
+    if (tabs.isEmpty) newTab();
+    notifyListeners();
+  }
+
+  static List<PageEntry> _decodeEntries(Object? raw) {
+    if (raw is! String || raw.isEmpty) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .map(PageEntry.fromJson)
+          .whereType<PageEntry>()
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  void _persistSoon() {
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 800), persistNow);
+  }
+
+  void persistNow() {
+    _persistTimer?.cancel();
+    // Private tabs are never written to disk.
+    SettingsBridge.save(
+        'tabs', jsonEncode(normalTabs.map((t) => t.toJson()).toList()));
+    final cur = current;
+    SettingsBridge.save(
+        'currentTab', cur != null && !cur.incognito ? cur.id : -1);
+    SettingsBridge.save(
+        'history', jsonEncode(history.map((e) => e.toJson()).toList()));
+    SettingsBridge.save(
+        'bookmarks', jsonEncode(bookmarks.map((e) => e.toJson()).toList()));
+    SettingsBridge.save('blockedTotal', totalBlocked);
+  }
+
+  BrowserTab newTab({String url = '', bool incognito = false}) {
+    final tab = BrowserTab(id: _nextId++, url: url, incognito: incognito);
+    tabs.add(tab);
+    currentId = tab.id;
+    notifyListeners();
+    _persistSoon();
+    return tab;
+  }
+
+  void select(int id) {
+    if (byId(id) == null) return;
+    currentId = id;
+    notifyListeners();
+    _persistSoon();
+  }
+
+  void closeTab(int id) {
+    final i = tabs.indexWhere((t) => t.id == id);
+    if (i < 0) return;
+    final closed = tabs.removeAt(i);
+    WebBridge.close(id);
+    if (currentId == id) {
+      final same = tabs.where((t) => t.incognito == closed.incognito).toList();
+      currentId = same.isNotEmpty
+          ? same.last.id
+          : (tabs.isNotEmpty ? tabs.last.id : -1);
+    }
+    if (tabs.isEmpty) newTab();
+    notifyListeners();
+    _persistSoon();
+  }
+
+  void closeAll({required bool incognito}) {
+    for (final t in tabs.where((t) => t.incognito == incognito).toList()) {
+      tabs.remove(t);
+      WebBridge.close(t.id);
+    }
+    if (byId(currentId) == null) {
+      currentId = tabs.isNotEmpty ? tabs.last.id : -1;
+    }
+    if (tabs.isEmpty) newTab();
+    notifyListeners();
+    _persistSoon();
+  }
+
+  /// Fire button: every tab goes, history goes, bookmarks stay.
+  Future<void> clearEverything() async {
+    tabs.clear();
+    history.clear();
+    totalBlocked = 0;
+    newTab();
+    await WebBridge.clearAll();
+    persistNow();
+    notifyListeners();
+  }
+
+  void clearHistory() {
+    history.clear();
+    notifyListeners();
+    _persistSoon();
+  }
+
+  void removeHistory(PageEntry e) {
+    history.remove(e);
+    notifyListeners();
+    _persistSoon();
+  }
+
+  bool isBookmarked(String url) => bookmarks.any((b) => b.url == url);
+
+  void toggleBookmark(String url, String title) {
+    final i = bookmarks.indexWhere((b) => b.url == url);
+    if (i >= 0) {
+      bookmarks.removeAt(i);
+    } else {
+      bookmarks.insert(0,
+          PageEntry(url: url, title: title, time: DateTime.now().millisecondsSinceEpoch));
+    }
+    notifyListeners();
+    _persistSoon();
+  }
+
+  void removeBookmark(PageEntry e) {
+    bookmarks.remove(e);
+    notifyListeners();
+    _persistSoon();
+  }
+
+  void _recordHistory(BrowserTab tab) {
+    if (tab.incognito) return;
+    final url = tab.url;
+    if (!url.startsWith('http')) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (history.isNotEmpty && history.first.url == url) {
+      history.first
+        ..time = now
+        ..title = tab.title.isEmpty ? history.first.title : tab.title;
+    } else {
+      history.removeWhere((e) => e.url == url);
+      history.insert(0, PageEntry(url: url, title: tab.title, time: now));
+      if (history.length > maxHistory) history.removeRange(maxHistory, history.length);
+    }
+    _persistSoon();
+  }
+
+  /// Native WebView events (see BrowserTab.kt / Browser.kt).
+  void handleEvent(Map<String, Object?> e) {
+    final type = e['type'] as String? ?? '';
+    final id = (e['id'] as num?)?.toInt() ?? -1;
+    final tab = byId(id);
+    void applyState() {
+      if (tab == null) return;
+      final url = e['url'] as String?;
+      if (url != null && url.isNotEmpty && !url.startsWith('about:')) {
+        tab.url = url;
+      }
+      final title = e['title'] as String?;
+      if (title != null && title.isNotEmpty) tab.title = title;
+      if (e['canBack'] is bool) tab.canBack = e['canBack'] as bool;
+      if (e['canForward'] is bool) tab.canForward = e['canForward'] as bool;
+    }
+
+    switch (type) {
+      case 'started':
+        if (tab == null) return;
+        applyState();
+        tab.loading = true;
+        tab.progress = 5;
+        notifyListeners();
+      case 'finished':
+        if (tab == null) return;
+        applyState();
+        tab.loading = false;
+        tab.progress = 100;
+        _recordHistory(tab);
+        notifyListeners();
+        _persistSoon();
+      case 'url':
+        if (tab == null) return;
+        applyState();
+        notifyListeners();
+      case 'progress':
+        if (tab == null) return;
+        tab.progress = (e['progress'] as num?)?.toInt() ?? 100;
+        tab.loading = tab.progress < 100;
+        notifyListeners();
+      case 'title':
+        if (tab == null) return;
+        final title = e['title'] as String? ?? '';
+        if (title.isNotEmpty && !title.startsWith('http')) {
+          tab.title = title;
+          if (!tab.incognito &&
+              history.isNotEmpty &&
+              history.first.url == tab.url) {
+            history.first.title = title;
+          }
+          notifyListeners();
+        }
+      case 'blocked':
+        if (tab == null) return;
+        final count = (e['count'] as num?)?.toInt() ?? 0;
+        if (count > tab.blocked) totalBlocked += count - tab.blocked;
+        tab.blocked = count;
+        notifyListeners();
+        _persistSoon();
+      default:
+        events.add(e);
+    }
+  }
+}
+
+final browser = BrowserStore();
+
+// ---------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------
+
+class NeonBrowserApp extends StatefulWidget {
+  const NeonBrowserApp({super.key});
+  @override
+  State<NeonBrowserApp> createState() => _NeonBrowserAppState();
+}
+
+class _NeonBrowserAppState extends State<NeonBrowserApp>
+    with WidgetsBindingObserver {
+  final settings = AppSettings();
+  final _themeCache = <String, ThemeData>{};
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    final m = await settings.load();
+    browser.loadFrom(m);
+    browser.privateSupported = await WebBridge.privateSupported();
+    if (mounted) setState(() => _ready = true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) browser.persistNow();
+  }
+
+  ThemeData _theme(Brightness b) {
+    final key = '${settings.accent.toARGB32()}|$b';
+    return _themeCache.putIfAbsent(
+        key,
+        () => ThemeData(
+              useMaterial3: true,
+              brightness: b,
+              fontFamily: 'Vazirmatn',
+              colorScheme: ColorScheme.fromSeed(
+                  seedColor: settings.accent, brightness: b),
+              scaffoldBackgroundColor: Colors.transparent,
+              pageTransitionsTheme: const PageTransitionsTheme(builders: {
+                TargetPlatform.android: NeonPageTransitionsBuilder(),
+                TargetPlatform.iOS: NeonPageTransitionsBuilder(),
+              }),
+            ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        Skin.id = settings.skin;
+        return MaterialApp(
+          title: 'NeonBrowser',
+          debugShowCheckedModeBanner: false,
+          theme: _theme(Brightness.light),
+          darkTheme: _theme(Brightness.dark),
+          themeMode: settings.effectiveThemeMode,
+          scrollBehavior: const NeonScrollBehavior(),
+          locale: Locale(settings.language),
+          supportedLocales: const [Locale('fa'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          builder: (context, child) => Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (e) => lastPointerDown = e.position,
+            child: Directionality(
+              textDirection:
+                  settings.t.isRtl ? TextDirection.rtl : TextDirection.ltr,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+          home: _ready
+              ? BrowserScreen(settings: settings)
+              : Scaffold(body: Wallpaper(s: settings)),
+        );
+      },
+    );
+  }
+}

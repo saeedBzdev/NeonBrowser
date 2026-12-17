@@ -1,0 +1,271 @@
+/// UI strings for NeonBrowser: Persian (default, RTL) and English.
+/// Same pattern as Neon Message: `final t = Strings.of(code); t.newTab`.
+class Strings {
+  final String code;
+  const Strings(this.code);
+
+  static Strings of(String code) => Strings(code);
+
+  /// Supported languages: code, native name, English name.
+  static const List<Map<String, String>> languages = [
+    {'code': 'fa', 'native': 'فارسی', 'english': 'Persian'},
+    {'code': 'en', 'native': 'English', 'english': 'English'},
+  ];
+
+  bool get isRtl => code == 'fa';
+
+  String _p(String en, String fa) => code == 'fa' ? fa : en;
+
+  /// Persian digits for counters in Persian UI.
+  String n(num value) {
+    final s = value.toString();
+    if (code != 'fa') return s;
+    const fa = '۰۱۲۳۴۵۶۷۸۹';
+    return s.replaceAllMapped(
+        RegExp(r'[0-9]'), (m) => fa[int.parse(m.group(0)!)]);
+  }
+
+  String get appName => _p('NeonBrowser', 'نئون براوزر');
+  String get tagline => _p('Private by design', 'حریم خصوصی، از پایه');
+
+  // Common
+  String get cancel => _p('Cancel', 'لغو');
+  String get confirm => _p('Confirm', 'تأیید');
+  String get done => _p('Done', 'تمام');
+  String get on => _p('On', 'روشن');
+  String get off => _p('Off', 'خاموش');
+  String get more => _p('More', 'بیشتر');
+  String get delete => _p('Delete', 'حذف');
+
+  // Address bar
+  String get searchOrUrl =>
+      _p('Search or enter address', 'جستجو یا وارد کردن آدرس');
+  String get reload => _p('Reload', 'بارگذاری دوباره');
+  String get stop => _p('Stop', 'توقف');
+  String get clear => _p('Clear', 'پاک کردن');
+  String get secure => _p('Connection is secure', 'اتصال امن است');
+  String get notSecure => _p('Connection is not secure', 'اتصال امن نیست');
+  String get suggestionHistory => _p('History', 'تاریخچه');
+  String get suggestionBookmark => _p('Bookmark', 'نشانک');
+  String searchWith(String engine) =>
+      _p('Search with $engine', 'جستجو با $engine');
+
+  // Tabs
+  String get tabs => _p('Tabs', 'زبانه‌ها');
+  String get privateTabs => _p('Private', 'خصوصی');
+  String get newTab => _p('New tab', 'زبانه جدید');
+  String get newPrivateTab => _p('New private tab', 'زبانه خصوصی جدید');
+  String get closeTab => _p('Close tab', 'بستن زبانه');
+  String get closeAllTabs => _p('Close all', 'بستن همه');
+  String get noTabs => _p('No open tabs', 'زبانه‌ای باز نیست');
+  String get noPrivateTabs =>
+      _p('No private tabs open', 'زبانه خصوصی بازی نیست');
+  String get blankTab => _p('Start page', 'صفحه شروع');
+  String get privateTab => _p('Private tab', 'زبانه خصوصی');
+  String get privateIntro => _p(
+      'Pages you open in private tabs leave no history, and their cookies, cache and site data are deleted when you close the last private tab.',
+      'صفحه‌هایی که در زبانه خصوصی باز می‌کنی در تاریخچه نمی‌مانند و کوکی، کش و داده‌های سایت با بستن آخرین زبانه خصوصی پاک می‌شوند.');
+  String get privateLimited => _p(
+      'This Android WebView is too old to keep private-tab cookies separate. History and cache are still not kept.',
+      'این نسخه از WebView اندروید نمی‌تواند کوکی‌های زبانه خصوصی را جدا نگه دارد؛ ولی تاریخچه و کش ذخیره نمی‌شوند.');
+
+  // Menu
+  String get back => _p('Back', 'عقب');
+  String get forward => _p('Forward', 'جلو');
+  String get bookmarks => _p('Bookmarks', 'نشانک‌ها');
+  String get history => _p('History', 'تاریخچه');
+  String get downloads => _p('Downloads', 'دانلودها');
+  String get addBookmark => _p('Add bookmark', 'افزودن نشانک');
+  String get removeBookmark => _p('Remove bookmark', 'حذف نشانک');
+  String get bookmarkAdded => _p('Bookmark added', 'نشانک اضافه شد');
+  String get bookmarkRemoved => _p('Bookmark removed', 'نشانک حذف شد');
+  String get findInPage => _p('Find in page', 'جستجو در صفحه');
+  String get readerMode => _p('Reader mode', 'حالت مطالعه');
+  String get desktopSite => _p('Desktop site', 'نسخه دسکتاپ');
+  String get share => _p('Share', 'اشتراک‌گذاری');
+  String get settings => _p('Settings', 'تنظیمات');
+  String get devToolsConsole => _p('DevTools console', 'کنسول DevTools');
+  String get fire => _p('Clear all data', 'پاک‌کردن همه داده‌ها');
+  String get fireBody => _p(
+      'Closes every tab and deletes cookies, cache, history and site storage. Bookmarks stay.',
+      'همه زبانه‌ها بسته می‌شوند و کوکی‌ها، کش، تاریخچه و داده‌های سایت‌ها پاک می‌شوند. نشانک‌ها می‌مانند.');
+  String get fireConfirm => _p('Clear', 'پاک کن');
+  String get fireDone => _p('All data cleared', 'همه داده‌ها پاک شد');
+
+  // Find
+  String get findHint => _p('Find in page', 'جستجو در صفحه');
+  String matches(int active, int total) =>
+      total == 0 ? n(0) : '${n(active)}/${n(total)}';
+
+  // Site sheet / privacy
+  String get trackersBlocked => _p('Trackers blocked', 'ردیاب مسدودشده');
+  String trackersOnPage(int count) => count == 0
+      ? _p('No trackers found on this page', 'ردیابی در این صفحه پیدا نشد')
+      : _p('$count trackers blocked on this page',
+          '${n(count)} ردیاب در این صفحه مسدود شد');
+  String get siteProtection =>
+      _p('Tracker protection on this site', 'محافظت از ردیاب در این سایت');
+  String get siteProtectionOffHint => _p(
+      'Turned off for this site. Trackers and ads here are allowed.',
+      'برای این سایت خاموش است؛ ردیاب‌ها و تبلیغات اینجا مجازند.');
+  String get httpsUpgraded => _p('HTTPS by default', 'HTTPS پیش‌فرض');
+  String get privacyReport => _p('Privacy report', 'گزارش حریم خصوصی');
+  String get allTime => _p('since you started', 'از ابتدا تاکنون');
+  String get noTelemetry => _p('No telemetry', 'بدون تله‌متری');
+  String get favorites => _p('Favorites', 'برگزیده‌ها');
+  String get noFavorites => _p(
+      'Bookmark pages from the menu and they show up here.',
+      'صفحه‌ها را از منو نشانک کن تا اینجا دیده شوند.');
+
+  // HTTPS fallback / errors
+  String get httpsFailedTitle =>
+      _p('No secure version', 'نسخه امن پیدا نشد');
+  String httpsFailedBody(String host) => _p(
+      'HTTPS did not work for $host. Load the insecure http:// page anyway?',
+      'اتصال HTTPS برای $host کار نکرد. صفحه ناامن http:// را باز کنم؟');
+  String get loadInsecure => _p('Load anyway', 'باز کن');
+  String get sslError => _p(
+      'The site\'s certificate is not valid, so the page was blocked.',
+      'گواهی امنیتی سایت معتبر نیست، برای همین صفحه مسدود شد.');
+  String get noApp =>
+      _p('No app can open this link', 'برنامه‌ای برای باز کردن این پیوند نیست');
+
+  // Long-press menu
+  String get openInNewTab => _p('Open in new tab', 'باز کردن در زبانه جدید');
+  String get openInPrivateTab =>
+      _p('Open in private tab', 'باز کردن در زبانه خصوصی');
+  String get copyLink => _p('Copy link', 'کپی پیوند');
+  String get linkCopied => _p('Link copied', 'پیوند کپی شد');
+  String get shareLink => _p('Share link', 'اشتراک پیوند');
+  String get openImage => _p('Open image', 'باز کردن تصویر');
+  String get downloadImage => _p('Download image', 'دانلود تصویر');
+
+  // Downloads
+  String downloadStarted(String name) =>
+      _p('Downloading $name', 'در حال دانلود $name');
+  String get downloadFailed =>
+      _p('This file can\'t be downloaded', 'این فایل قابل دانلود نیست');
+  String get noDownloads => _p('No downloads yet', 'هنوز دانلودی نیست');
+  String get dlDone => _p('Completed', 'کامل شد');
+  String get dlFailed => _p('Failed', 'ناموفق');
+  String get dlPaused => _p('Paused', 'متوقف');
+  String get dlPending => _p('Waiting', 'در صف');
+  String get dlRunning => _p('Downloading', 'در حال دانلود');
+  String get open => _p('Open', 'باز کردن');
+  String get remove => _p('Remove', 'حذف');
+  String get cantOpen => _p('No app can open this file',
+      'برنامه‌ای برای باز کردن این فایل نیست');
+
+  // History / bookmarks
+  String get noHistory => _p('No history yet', 'تاریخچه‌ای نیست');
+  String get noBookmarks => _p('No bookmarks yet', 'هنوز نشانکی نیست');
+  String get clearHistory => _p('Clear history', 'پاک کردن تاریخچه');
+  String get clearHistoryBody => _p('Every visited page is removed from history.',
+      'همه صفحه‌های بازدیدشده از تاریخچه حذف می‌شوند.');
+  String get searchHistory => _p('Search history', 'جستجو در تاریخچه');
+  String get today => _p('Today', 'امروز');
+  String get yesterday => _p('Yesterday', 'دیروز');
+  String get earlier => _p('Earlier', 'قبل‌تر');
+
+  // Reader
+  String get readerEmpty => _p(
+      'Reader mode could not find an article on this page.',
+      'حالت مطالعه مقاله‌ای در این صفحه پیدا نکرد.');
+  String get textSize => _p('Text size', 'اندازه متن');
+
+  // Settings
+  String get display => _p('Appearance', 'ظاهر');
+  String get language => _p('Language', 'زبان');
+  String get theme => _p('Theme', 'حالت نمایش');
+  String get themeSystem => _p('System', 'سیستم');
+  String get themeLight => _p('Light', 'روشن');
+  String get themeDark => _p('Dark', 'تیره');
+  String get skin => _p('Skin', 'پوسته');
+  String get skinLiquid => _p('Liquid Glass', 'شیشه مایع');
+  String get skinMinimal => _p('Minimal', 'مینیمال');
+  String get skinNeon => _p('Neon', 'نئون');
+  String get wallpaper => _p('Wallpaper', 'پس‌زمینه');
+  String get wpIos26 => _p('iOS 26', 'iOS 26');
+  String get wpWhite => _p('White', 'سفید');
+  String get wpGrey => _p('Grey', 'خاکستری');
+  String get wpDark => _p('Dark', 'تیره');
+  String get wpAurora => _p('Aurora', 'شفق');
+  String get wpGallery => _p('Gallery', 'گالری');
+  String get accent => _p('Accent color', 'رنگ اصلی');
+  String get glassIntensity => _p('Glass intensity', 'شدت شیشه');
+
+  String get searchSection => _p('Search', 'جستجو');
+  String get searchEngine => _p('Search engine', 'موتور جستجو');
+  String get suggestions => _p('Suggestions from history & bookmarks',
+      'پیشنهاد از تاریخچه و نشانک‌ها');
+  String get suggestionsHint => _p(
+      'Suggestions are made on your phone; nothing you type is sent anywhere until you press Go.',
+      'پیشنهادها روی همین گوشی ساخته می‌شوند؛ تا «برو» را نزنی چیزی ارسال نمی‌شود.');
+
+  String get privacy => _p('Privacy & security', 'حریم خصوصی و امنیت');
+  String get blockTrackers =>
+      _p('Block trackers & ads', 'مسدودسازی ردیاب‌ها و تبلیغات');
+  String blockTrackersHint(int size) => _p(
+      'Stops ${size > 0 ? '$size ' : ''}known tracker and ad domains (EasyList + EasyPrivacy) before they load.',
+      '${size > 0 ? '${n(size)} ' : ''}دامنه شناخته‌شده ردیاب و تبلیغات (EasyList و EasyPrivacy) پیش از بارگذاری مسدود می‌شوند.');
+  String get httpsOnly => _p('HTTPS by default', 'HTTPS به‌صورت پیش‌فرض');
+  String get httpsOnlyHint => _p(
+      'Upgrades http:// links to https:// and asks before opening an insecure page.',
+      'پیوندهای http:// را به https:// ارتقا می‌دهد و پیش از باز کردن صفحه ناامن می‌پرسد.');
+  String get doh => _p('DNS over HTTPS (Quad9)', 'DNS روی HTTPS (Quad9)');
+  String get dohHint => _p(
+      'Looks sites up through Quad9\'s encrypted resolver. Partial: requests Android WebView does not let apps intercept (form posts, redirects, media streams) still use the system DNS.',
+      'نام سایت‌ها از طریق سرور رمزنگاری‌شده Quad9 پیدا می‌شوند. جزئی: درخواست‌هایی که WebView اندروید اجازه رهگیری‌شان را نمی‌دهد (ارسال فرم، ریدایرکت، پخش رسانه) همچنان از DNS سیستم استفاده می‌کنند.');
+  String get antiFingerprint => _p('Anti-fingerprinting', 'ضد انگشت‌نگاری');
+  String get antiFingerprintHint => _p(
+      'Generic user agent and hardware values, noise on canvas reads, generic WebGL, WebRTC off. Some sites may break.',
+      'شناسه مرورگر و مشخصات سخت‌افزار عمومی، نویز روی خواندن canvas، WebGL عمومی و خاموش‌کردن WebRTC. ممکن است بعضی سایت‌ها درست کار نکنند.');
+  String get thirdPartyCookies =>
+      _p('Block third-party cookies', 'مسدودسازی کوکی‌های شخص ثالث');
+  String get javascript => _p('JavaScript', 'جاوااسکریپت');
+  String get noTelemetryHint => _p(
+      'NeonBrowser has no analytics or crash reporting, and opts its WebView out of Google usage metrics.',
+      'نئون براوزر هیچ آمارگیر یا گزارش خطایی ندارد و WebView خود را از ارسال آمار به گوگل خارج می‌کند.');
+
+  String get websites => _p('Websites', 'وب‌سایت‌ها');
+  String get webDark => _p('Dark mode for websites', 'حالت تیره برای سایت‌ها');
+  String get webDarkHint => _p(
+      'Darkens pages that have no dark theme of their own. Applies to new tabs.',
+      'صفحه‌هایی را که حالت تیره ندارند تیره می‌کند. روی زبانه‌های جدید اعمال می‌شود.');
+  String get webDarkUnsupported => _p(
+      'Needs a newer Android System WebView.',
+      'به نسخه جدیدتر Android System WebView نیاز دارد.');
+  String get defaultBrowser => _p('Set as default browser', 'مرورگر پیش‌فرض');
+
+  String get appTracking =>
+      _p('App Tracking Protection', 'محافظت از ردیابی برنامه‌ها');
+  String get beta => _p('BETA', 'آزمایشی');
+  String get appTrackingHint => _p(
+      'A local VPN that only sees DNS lookups and blocks tracker domains inside your other apps. Only normal DNS queries leave your phone (to Quad9). Apps with their own secure DNS, and Private DNS in strict mode, bypass it.',
+      'یک VPN محلی که فقط درخواست‌های DNS را می‌بیند و دامنه‌های ردیاب را در برنامه‌های دیگر مسدود می‌کند. فقط پرسش‌های عادی DNS (به Quad9) از گوشی خارج می‌شوند. برنامه‌هایی با DNS امن اختصاصی و «DNS خصوصی» در حالت سخت‌گیرانه از آن عبور می‌کنند.');
+  String appTrackingBlocked(int count) => _p(
+      '$count tracking attempts blocked in apps',
+      '${n(count)} تلاش ردیابی در برنامه‌ها مسدود شد');
+  String get vpnDenied => _p('VPN permission was not granted',
+      'مجوز VPN داده نشد');
+
+  String get emailProtection => _p('Email Protection', 'محافظت از ایمیل');
+  String get comingSoon => _p('Coming soon', 'به‌زودی');
+  String get emailHint => _p(
+      'Private forwarding addresses that strip trackers from your email. It needs a relay server and arrives in a later version.',
+      'آدرس‌های ایمیل خصوصی که ردیاب‌ها را از ایمیل‌هایت حذف می‌کنند. به یک سرور واسط نیاز دارد و در نسخه‌های بعدی می‌آید.');
+
+  String get developer => _p('Developer', 'توسعه‌دهنده');
+  String get devTools => _p('Web DevTools', 'ابزار توسعه وب');
+  String get devToolsHint => _p(
+      'Enables remote debugging (chrome://inspect on a computer) and the in-page console in the menu.',
+      'اشکال‌زدایی از راه دور (chrome://inspect روی کامپیوتر) و کنسول درون صفحه در منو فعال می‌شود.');
+
+  String get about => _p('About', 'درباره');
+  String get version => _p('Version', 'نسخه');
+  String get engine => _p('Engine', 'موتور');
+  String get engineValue =>
+      _p('Chromium (Android System WebView)', 'کرومیوم (Android System WebView)');
+  String get openSource => _p('Tracker lists: EasyList & EasyPrivacy',
+      'فهرست ردیاب‌ها: EasyList و EasyPrivacy');
+}
