@@ -86,6 +86,14 @@ class WebBridge {
 
   static Future<bool> openDownload(int downloadId) async =>
       (await _call<bool>('openDownload', {'downloadId': downloadId})) ?? false;
+  static Future<bool> pauseDownload(int downloadId) async =>
+      (await _call<bool>('pauseDownload', {'downloadId': downloadId})) ?? false;
+  static Future<bool> resumeDownload(int downloadId) async =>
+      (await _call<bool>('resumeDownload', {'downloadId': downloadId})) ??
+      false;
+  static Future<bool> cancelDownload(int downloadId) async =>
+      (await _call<bool>('cancelDownload', {'downloadId': downloadId})) ??
+      false;
   static Future<bool> removeDownload(int downloadId) async =>
       (await _call<bool>('removeDownload', {'downloadId': downloadId})) ??
       false;
@@ -150,4 +158,36 @@ String resolveInput(String input, SearchEngine engine) {
     return isLocal ? 'http://$text' : 'https://$text';
   }
   return engine.queryUrl(text);
+}
+
+/// Saved passwords (Kotlin Passwords.kt). Passwords themselves only come
+/// back from [reveal] within a minute of a successful [deviceAuth].
+class PasswordBridge {
+  static Future<List<Map<String, Object?>>> list() async {
+    final raw = await WebBridge._call<List<Object?>>('pwList');
+    if (raw == null) return [];
+    return raw
+        .whereType<Map<Object?, Object?>>()
+        .map((m) => m.map((k, v) => MapEntry('$k', v)))
+        .toList();
+  }
+
+  /// "ok" | "fail" | "noLock"
+  static Future<String> deviceAuth(String title) async =>
+      (await WebBridge._call<String>('deviceAuth', {'title': title})) ?? 'fail';
+  static Future<String?> reveal(int id) =>
+      WebBridge._call<String>('pwReveal', {'credId': id});
+  static Future<bool> update(int id, String username, String? password) async =>
+      (await WebBridge._call<bool>('pwUpdate',
+          {'credId': id, 'username': username, 'password': password})) ??
+      false;
+  static Future<bool> delete(int id) async =>
+      (await WebBridge._call<bool>('pwDelete', {'credId': id})) ?? false;
+  static Future<bool> saveOffered(int tabId) async =>
+      (await WebBridge._call<bool>('pwSaveOffered', {'id': tabId})) ?? false;
+  static Future<void> dismissOffered(int tabId) =>
+      WebBridge._call<Object?>('pwDismissOffered', {'id': tabId});
+  static Future<bool> fill(int tabId, int credId) async =>
+      (await WebBridge._call<bool>('pwFill', {'id': tabId, 'credId': credId})) ??
+      false;
 }

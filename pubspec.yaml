@@ -1,7 +1,7 @@
 name: neon_browser
 description: "NeonBrowser — a private, iOS 26 Liquid Glass Android browser on the Chromium (Android System WebView) engine (Flutter + Kotlin)."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -18,6 +18,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/wallpapers/
   fonts:
     - family: Vazirmatn
       fonts:
@@ -25,4 +27,11 @@ flutter:
         - asset: assets/fonts/Vazirmatn-Bold.ttf
           weight: 700
         - asset: assets/fonts/Vazirmatn-ExtraBold.ttf
+          weight: 800
+    # Home page wordmark (SIL OFL 1.1, assets/fonts/Outfit-OFL.txt).
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Outfit-ExtraBold.ttf
           weight: 800

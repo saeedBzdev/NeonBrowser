@@ -1,12 +1,12 @@
 part of 'main.dart';
 
 // ---------------------------------------------------------------------------
-// Browser screen: the live page (or the start page) under one floating
-// liquid-glass dock — the same dock as Neon Message's home (GlassChrome
-// pill, height 48, search icon + field + clear, next to a 48 glass circle
-// button) with a menu button on the other side. Scrolling the page down
-// collapses the dock to a small pill with just the domain (Safari, iOS 26);
-// scrolling up or tapping it springs it back.
+// Browser screen: the live page (or the home page) under one liquid-glass
+// top bar — [home] [address pill] [tabs] [⋯]. Scrolling the page down
+// collapses the bar to a small pill with just the domain (Safari, iOS 26);
+// scrolling up or tapping it springs it back. The pill itself shows page
+// progress (a soft green fill from start to end). On the home page the
+// search box is the same pill: tapping it springs it up into the bar.
 // ---------------------------------------------------------------------------
 
 class BrowserScreen extends StatefulWidget {
@@ -17,7 +17,7 @@ class BrowserScreen extends StatefulWidget {
 }
 
 class _BrowserScreenState extends State<BrowserScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   AppSettings get s => widget.settings;
 
   final _address = TextEditingController();
@@ -27,6 +27,15 @@ class _BrowserScreenState extends State<BrowserScreen>
   final _menuKey = GlobalKey();
   final _fieldKey = GlobalKey();
   final _tabsKey = GlobalKey();
+  final _slotKey = GlobalKey();
+  final _homeSearchKey = GlobalKey();
+
+  /// Home search pill -> top bar (0 = on the home page, 1 = in the bar).
+  late final AnimationController _hero = AnimationController.unbounded(
+      vsync: this, value: 0);
+  static final _heroSpring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 340, ratio: 0.8);
+  bool _heroPending = false;
 
   /// 0 = full dock, 1 = compact domain pill.
   late final AnimationController _collapse =
@@ -70,6 +79,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     _find.dispose();
     _findFocus.dispose();
     _collapse.dispose();
+    _hero.dispose();
     super.dispose();
   }
 
@@ -83,9 +93,10 @@ class _BrowserScreenState extends State<BrowserScreen>
     final focused = _addressFocus.hasFocus;
     if (focused == _editing) return;
     setState(() => _editing = focused);
+    if (_tab?.isBlank ?? false) _animateHero(focused ? 1 : 0);
     if (focused) {
       _expand();
-      final url = _tab?.url ?? '';
+      final url = (_tab?.isBlank ?? true) ? '' : _tab!.url;
       _address.value = TextEditingValue(
           text: url,
           selection: TextSelection(baseOffset: 0, extentOffset: url.length));
@@ -102,6 +113,14 @@ class _BrowserScreenState extends State<BrowserScreen>
     }
     _collapse
         .animateWith(SpringSimulation(_spring, _collapse.value, target, 0));
+  }
+
+  void _animateHero(double target) {
+    if (NeonMotion.reduced(context)) {
+      _hero.value = target;
+      return;
+    }
+    _hero.animateWith(SpringSimulation(_heroSpring, _hero.value, target, 0));
   }
 
   void _expand() => _animateDock(0);
@@ -165,6 +184,15 @@ class _BrowserScreenState extends State<BrowserScreen>
         setState(() => _fullscreen = e['on'] == true);
       case 'openUrl':
         _openIncoming(e['url'] as String? ?? '');
+      case 'pwOffer':
+        if (isCurrent) {
+          _offerPassword(id, e['site'] as String? ?? '',
+              e['username'] as String? ?? '', e['update'] == true);
+        }
+      case 'pwChoose':
+        if (isCurrent) {
+          _chooseAccount(id, e['site'] as String? ?? '', e['accounts']);
+        }
     }
   }
 
@@ -178,6 +206,100 @@ class _BrowserScreenState extends State<BrowserScreen>
       browser.newTab(url: url);
     }
     _expand();
+  }
+
+  Future<void> _offerPassword(
+      int tabId, String site, String user, bool update) async {
+    final t = s.t;
+    final save = await showGlassSheet<bool>(context, builder: (ctx, dark) {
+      final fg = Skin.fg(dark);
+      Widget button(String label, bool primary) => Expanded(
+            child: Pressable(
+              onTap: () => Navigator.of(ctx).pop(primary),
+              child: Container(
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(23),
+                  color: primary
+                      ? (Skin.neon ? Skin.neonCyan : s.accent)
+                      : fg.withValues(alpha: 0.08),
+                ),
+                child: Text(label,
+                    style: TextStyle(
+                        color: primary ? Colors.white : fg,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700)),
+              ),
+            ),
+          );
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                GlassIcon(
+                    icon: Icons.key_rounded,
+                    colors: GlassPalette.amber,
+                    size: 42),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(update ? t.updatePasswordQ : t.savePasswordQ,
+                          style: TextStyle(
+                              color: fg,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800)),
+                      Text(user.isEmpty ? site : '$user · $site',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                              color: Skin.secondary(dark), fontSize: 13.5)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                button(t.notNow, false),
+                const SizedBox(width: 10),
+                button(update ? t.update : t.save, true),
+              ],
+            ),
+          ],
+        ),
+      );
+    });
+    if (save == true) {
+      final ok = await PasswordBridge.saveOffered(tabId);
+      if (ok && mounted) _toast(context, t.passwordSaved);
+    } else {
+      PasswordBridge.dismissOffered(tabId);
+    }
+  }
+
+  void _chooseAccount(int tabId, String site, Object? accounts) {
+    if (accounts is! List) return;
+    showGlassMenu(context, s,
+        anchor: rectOf(_slotKey),
+        title: '${s.t.chooseAccount} · $site',
+        items: [
+          for (final a in accounts.whereType<Map<Object?, Object?>>())
+            GlassMenuItem(
+                icon: Icons.person_rounded,
+                label: '${a['username'] ?? ''}'.isEmpty
+                    ? '•••'
+                    : '${a['username']}',
+                onTap: () => PasswordBridge.fill(
+                    tabId, (a['id'] as num?)?.toInt() ?? 0)),
+        ]);
   }
 
   Future<void> _httpsFailed(int id, String httpUrl) async {
@@ -201,7 +323,16 @@ class _BrowserScreenState extends State<BrowserScreen>
   void _navigate(String url) {
     final tab = _tab;
     if (tab == null) return;
-    if (tab.isBlank) {
+    _hero.value = 0;
+    if (tab.home && tab.url.isNotEmpty) {
+      // Leaving the home page of a tab whose WebView is still alive.
+      tab.home = false;
+      tab.url = url;
+      tab.loading = true;
+      tab.progress = 5;
+      setState(() {});
+      WebBridge.load(tab.id, url);
+    } else if (tab.isBlank) {
       // The WebView is created with this URL (see WebSurface).
       tab.url = url;
       tab.loading = true;
@@ -224,6 +355,11 @@ class _BrowserScreenState extends State<BrowserScreen>
     }
     if (await WebBridge.exitFullscreen()) return;
     final tab = _tab;
+    if (tab != null && tab.home && tab.url.isNotEmpty) {
+      setState(() => tab.home = false);
+      browser.persistNow();
+      return;
+    }
     if (tab != null && !tab.isBlank && tab.canBack) {
       await WebBridge.goBack(tab.id);
       return;
@@ -236,6 +372,23 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   // ---- Menus ----
+
+  void _goHome() {
+    final tab = _tab;
+    if (tab == null) return;
+    _addressFocus.unfocus();
+    if (tab.isBlank) return;
+    WebBridge.stop(tab.id);
+    WebBridge.snapshot(tab.id).then((b) => tab.thumb = b);
+    setState(() {
+      tab.home = true;
+      tab.loading = false;
+      tab.progress = 100;
+    });
+    _hero.value = 0;
+    _expand();
+    browser.persistNow();
+  }
 
   Future<void> _openTabs() async {
     final tab = _tab;
@@ -253,21 +406,46 @@ class _BrowserScreenState extends State<BrowserScreen>
     final tab = _tab ?? BrowserTab(id: -1);
     final page = tab.id >= 0 && !tab.isBlank;
     final bookmarked = page && browser.isBookmarked(tab.url);
-    showGlassMenu(context, s, anchor: rectOf(_menuKey), items: [
-      if (page && tab.canBack)
-        GlassMenuItem(
-            icon: Icons.arrow_back_rounded,
-            label: t.back,
-            onTap: () => WebBridge.goBack(tab.id)),
-      if (page && tab.canForward)
-        GlassMenuItem(
-            icon: Icons.arrow_forward_rounded,
-            label: t.forward,
-            onTap: () => WebBridge.goForward(tab.id)),
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final homeOverPage = tab.home && tab.url.isNotEmpty;
+    showGlassMenu(context, s, anchor: rectOf(_menuKey), actions: [
+      GlassMenuAction(
+          icon: rtl ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
+          label: t.back,
+          enabled: (page && tab.canBack) || homeOverPage,
+          onTap: _handleBack),
+      GlassMenuAction(
+          icon: rtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+          label: t.forward,
+          enabled: page && tab.canForward,
+          onTap: () => WebBridge.goForward(tab.id)),
+      GlassMenuAction(
+          icon: bookmarked ? Icons.star_rounded : Icons.star_outline_rounded,
+          label: bookmarked ? t.removeBookmark : t.addBookmark,
+          enabled: page,
+          active: bookmarked,
+          onTap: () {
+            browser.toggleBookmark(tab.url, tab.title);
+            _toast(context, bookmarked ? t.bookmarkRemoved : t.bookmarkAdded);
+          }),
+      GlassMenuAction(
+          icon: Icons.download_rounded,
+          label: t.downloads,
+          onTap: () =>
+              pushPage<void>(context, (_) => DownloadsPage(settings: s))),
+      GlassMenuAction(
+          icon: page && tab.loading
+              ? Icons.close_rounded
+              : Icons.refresh_rounded,
+          label: page && tab.loading ? t.stop : t.reload,
+          enabled: page,
+          onTap: () => tab.loading
+              ? WebBridge.stop(tab.id)
+              : WebBridge.reload(tab.id)),
+    ], items: [
       GlassMenuItem(
           icon: Icons.add_rounded,
           label: t.newTab,
-          dividerBefore: page && (tab.canBack || tab.canForward),
           onTap: _newTab),
       GlassMenuItem(
           icon: Icons.visibility_off_rounded,
@@ -275,18 +453,9 @@ class _BrowserScreenState extends State<BrowserScreen>
           onTap: () => _newTab(incognito: true)),
       if (page) ...[
         GlassMenuItem(
-            icon: bookmarked
-                ? Icons.bookmark_remove_rounded
-                : Icons.bookmark_add_rounded,
-            label: bookmarked ? t.removeBookmark : t.addBookmark,
-            dividerBefore: true,
-            onTap: () {
-              browser.toggleBookmark(tab.url, tab.title);
-              _toast(context, bookmarked ? t.bookmarkRemoved : t.bookmarkAdded);
-            }),
-        GlassMenuItem(
             icon: Icons.find_in_page_rounded,
             label: t.findInPage,
+            dividerBefore: true,
             onTap: _startFind),
         GlassMenuItem(
             icon: Icons.chrome_reader_mode_rounded,
@@ -321,10 +490,10 @@ class _BrowserScreenState extends State<BrowserScreen>
           label: t.history,
           onTap: () => _openList('history')),
       GlassMenuItem(
-          icon: Icons.download_rounded,
-          label: t.downloads,
+          icon: Icons.key_rounded,
+          label: t.savedPasswords,
           onTap: () =>
-              pushPage<void>(context, (_) => DownloadsPage(settings: s))),
+              pushPage<void>(context, (_) => PasswordsPage(settings: s))),
       GlassMenuItem(
           icon: Icons.local_fire_department_rounded,
           label: t.fire,
@@ -590,11 +759,30 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   // ---- Build ----
 
+  static const _barFull = 58.0; // 6 + 44 + 8
+  static const _barCompact = 40.0; // 4 + 30 + 6
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tab = _tab;
-    final top = MediaQuery.paddingOf(context).top;
+    final mq = MediaQuery.of(context);
+    final top = mq.padding.top;
+    final blank = tab == null || tab.isBlank;
+    final Widget page = tab == null
+        ? const SizedBox.shrink()
+        : blank
+            ? HomePage(
+                key: ValueKey('home-${tab.id}'),
+                settings: s,
+                tab: tab,
+                searchKey: _homeSearchKey,
+                topInset: top + _barFull,
+                onOpen: _navigate,
+                onMoved: () {
+                  if (mounted) setState(() {});
+                })
+            : WebSurface(key: ValueKey('surface-${tab.id}'), tab: tab);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dark
           ? SystemUiOverlayStyle.light.copyWith(
@@ -611,44 +799,62 @@ class _BrowserScreenState extends State<BrowserScreen>
         child: Scaffold(
           resizeToAvoidBottomInset: false,
           body: GlassScope(
-            child: Stack(
-              children: [
-                Positioned.fill(child: Wallpaper(s: s)),
-                Positioned.fill(
-                  top: top,
-                  // A web form field gets the space above the keyboard (the
-                  // address and find bars float over the page instead).
-                  bottom: _editing || _finding ? 0 : _keyboard,
-                  child: tab == null
-                      ? const SizedBox.shrink()
-                      : tab.isBlank
-                          ? StartPage(
-                              key: ValueKey('start-${tab.id}'),
-                              settings: s,
-                              tab: tab,
-                              onOpen: _navigate)
-                          : WebSurface(
-                              key: ValueKey('surface-${tab.id}'), tab: tab),
-                ),
-                if (_editing)
-                  Positioned.fill(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _addressFocus.unfocus(),
-                      child: ColoredBox(
-                          color: Colors.black
-                              .withValues(alpha: dark ? 0.35 : 0.12)),
-                    ),
-                  ),
-                if (_editing && s.suggestions) _suggestions(dark),
-                if (!_fullscreen)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: _finding ? _findBar(dark) : _dock(dark),
-                  ),
-              ],
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_collapse, _hero]),
+              builder: (context, _) {
+                final c = (_editing || _finding || blank)
+                    ? 0.0
+                    : _collapse.value.clamp(0.0, 1.0);
+                final barH = _fullscreen
+                    ? 0.0
+                    : ui.lerpDouble(_barFull, _barCompact, c)!;
+                // The page keeps one height and slides under the bar as it
+                // collapses (no WebView resize per frame).
+                final pageH = mq.size.height -
+                    top -
+                    (_fullscreen ? 0 : _barCompact) -
+                    (_editing || _finding ? 0 : mq.viewInsets.bottom);
+                return Stack(
+                  // Expand: a non-positioned empty child (no suggestions)
+                  // must never shrink the whole screen.
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(child: Wallpaper(s: s)),
+                    if (blank)
+                      Positioned.fill(child: page)
+                    else
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: top + barH,
+                        height: pageH < 0 ? 0 : pageH,
+                        child: page,
+                      ),
+                    if (_editing)
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _addressFocus.unfocus(),
+                          child: ColoredBox(
+                              color: Colors.black
+                                  .withValues(alpha: dark ? 0.35 : 0.12)),
+                        ),
+                      ),
+                    if (_editing && s.suggestions)
+                      _suggestions(dark, top + _barFull),
+                    if (!_fullscreen)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        child: _finding
+                            ? _findBar(dark)
+                            : _topBar(dark, tab, top, c, blank),
+                      ),
+                    if (blank && !_fullscreen && !_finding) _heroPill(dark, tab),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -658,63 +864,98 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   double get _keyboard => MediaQuery.viewInsetsOf(context).bottom;
 
-  Widget _dock(bool dark) {
+  /// The home page's search box, flying between the page and the bar.
+  Widget _heroPill(bool dark, BrowserTab? tab) {
+    final from = rectOf(_homeSearchKey);
+    final to = rectOf(_slotKey);
+    if (from == null || to == null) {
+      if (!_heroPending) {
+        _heroPending = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _heroPending = false;
+          if (mounted) setState(() {});
+        });
+      }
+      // Keep the field mounted so focus always has its TextField.
+      return Positioned(
+          left: 0,
+          top: 0,
+          width: 200,
+          height: 44,
+          child: Offstage(child: _pill(dark, tab, 0)));
+    }
+    final v = _hero.value;
+    final r = Rect.lerp(from, to, v)!;
+    return Positioned.fromRect(
+      rect: r,
+      child: _pill(dark, tab, 0, onHome: !_editing && v < 0.5),
+    );
+  }
+
+  Widget _topBar(
+      bool dark, BrowserTab? tab, double top, double c, bool blank) {
     final t = s.t;
-    final tab = _tab;
-    final bottomSafe = MediaQuery.paddingOf(context).bottom;
-    return AnimatedBuilder(
-      animation: _collapse,
-      builder: (context, _) {
-        final c = _editing ? 0.0 : _collapse.value.clamp(0.0, 1.0);
-        final kb = _keyboard;
-        final bottom = (kb > 0 ? kb : bottomSafe) + ui.lerpDouble(10, 4, c)!;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(14, 6, 14, bottom),
-          child: LayoutBuilder(builder: (context, box) {
-            const side = 58.0; // 48 button + 10 gap
-            final sideW = _editing ? 0.0 : side * (1 - c);
-            final full = box.maxWidth - (_editing ? 0 : 2 * side);
-            final compact = (box.maxWidth * 0.56).clamp(150.0, 230.0);
-            final pillW = ui.lerpDouble(full, compact, c)!;
-            final pillH = ui.lerpDouble(48, 34, c)!;
-            return SizedBox(
-              height: 48,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _sideSlot(
-                    width: sideW,
-                    progress: c,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: GlassCircleButton(
-                      key: _menuKey,
-                      icon: Icons.more_horiz_rounded,
-                      size: 48,
-                      iconSize: 24,
-                      dark: dark,
-                      intensity: s.glass,
-                      tooltip: t.more,
-                      onTap: _openMenu,
-                    ),
-                  ),
-                  SizedBox(
-                    width: pillW,
-                    height: pillH,
-                    child: _pill(dark, tab, c),
-                  ),
-                  _sideSlot(
-                    width: sideW,
-                    progress: c,
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: _tabsButton(dark),
-                  ),
-                ],
+    final rowH = ui.lerpDouble(44, 30, c)!;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          12, top + ui.lerpDouble(6, 4, c)!, 12, ui.lerpDouble(8, 6, c)!),
+      child: LayoutBuilder(builder: (context, box) {
+        if (box.maxWidth < 240) return SizedBox(height: rowH);
+        const side = 52.0; // 44 button + 8 gap
+        final sideW = _editing ? 0.0 : side * (1 - c);
+        final full = box.maxWidth - (_editing ? 0 : 3 * side);
+        final compact = (box.maxWidth * 0.56).clamp(150.0, 230.0);
+        final pillW = ui.lerpDouble(full, compact, c)!;
+        return SizedBox(
+          height: rowH,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _sideSlot(
+                width: sideW,
+                progress: c,
+                alignment: AlignmentDirectional.centerStart,
+                child: GlassCircleButton(
+                  icon: Icons.home_rounded,
+                  size: 44,
+                  iconSize: 23,
+                  dark: dark,
+                  intensity: s.glass,
+                  tooltip: t.home,
+                  onTap: _goHome,
+                ),
               ),
-            );
-          }),
+              SizedBox(
+                key: _slotKey,
+                width: pillW,
+                height: rowH,
+                child: blank ? null : _pill(dark, tab, c),
+              ),
+              _sideSlot(
+                width: sideW,
+                progress: c,
+                alignment: AlignmentDirectional.centerEnd,
+                child: _tabsButton(dark),
+              ),
+              _sideSlot(
+                width: sideW,
+                progress: c,
+                alignment: AlignmentDirectional.centerEnd,
+                child: GlassCircleButton(
+                  key: _menuKey,
+                  icon: Icons.more_horiz_rounded,
+                  size: 44,
+                  iconSize: 23,
+                  dark: dark,
+                  intensity: s.glass,
+                  tooltip: t.more,
+                  onTap: _openMenu,
+                ),
+              ),
+            ],
+          ),
         );
-      },
+      }),
     );
   }
 
@@ -726,10 +967,11 @@ class _BrowserScreenState extends State<BrowserScreen>
     if (width <= 0.5) return const SizedBox.shrink();
     return SizedBox(
       width: width,
-      height: 48,
+      height: 44,
       child: OverflowBox(
         minWidth: 0,
-        maxWidth: 58,
+        maxWidth: 52,
+        maxHeight: 44,
         alignment: alignment,
         child: Opacity(
           opacity: (1 - progress * 1.6).clamp(0.0, 1.0),
@@ -737,8 +979,8 @@ class _BrowserScreenState extends State<BrowserScreen>
             scale: 1 - 0.35 * progress,
             child: Padding(
               padding: EdgeInsetsDirectional.only(
-                  start: alignment == AlignmentDirectional.centerEnd ? 10 : 0,
-                  end: alignment == AlignmentDirectional.centerStart ? 10 : 0),
+                  start: alignment == AlignmentDirectional.centerEnd ? 8 : 0,
+                  end: alignment == AlignmentDirectional.centerStart ? 8 : 0),
               child: child,
             ),
           ),
@@ -772,17 +1014,17 @@ class _BrowserScreenState extends State<BrowserScreen>
       ]),
       semanticLabel: s.t.tabs,
       child: SizedBox(
-        width: 48,
-        height: 48,
+        width: 44,
+        height: 44,
         child: GlassChrome(
           dark: dark,
           intensity: s.glass,
-          radius: 24,
+          radius: 22,
           fill: priv ? const Color(0xFF2A1F4D).withValues(alpha: 0.72) : null,
           child: Center(
             child: Container(
-              width: 22,
-              height: 22,
+              width: 21,
+              height: 21,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(6),
@@ -801,7 +1043,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     );
   }
 
-  Widget _pill(bool dark, BrowserTab? tab, double c) {
+  Widget _pill(bool dark, BrowserTab? tab, double c, {bool onHome = false}) {
     final t = s.t;
     final grey = Skin.secondary(dark);
     final fg = Skin.fg(dark);
@@ -812,7 +1054,6 @@ class _BrowserScreenState extends State<BrowserScreen>
     final loading = !blank && tab.loading;
     final progress = tab == null ? 1.0 : tab.progress / 100.0;
     final priv = tab?.incognito ?? false;
-    final radius = ui.lerpDouble(24, 17, c)!;
 
     Widget leading() {
       final IconData icon;
@@ -832,7 +1073,7 @@ class _BrowserScreenState extends State<BrowserScreen>
         onTap: blank || _editing ? null : _siteSheet,
         child: Padding(
           padding: const EdgeInsetsDirectional.only(end: 8),
-          child: Icon(icon, size: ui.lerpDouble(21, 15, c), color: color),
+          child: Icon(icon, size: ui.lerpDouble(20, 15, c), color: color),
         ),
       );
     }
@@ -930,11 +1171,7 @@ class _BrowserScreenState extends State<BrowserScreen>
             ),
         ],
       );
-    }
-
-    // Field directly mounted (not behind a label) whenever we edit, so the
-    // focus node always has its TextField.
-    if (!_editing) {
+      // The field stays mounted so the focus node always has it.
       content = Stack(
         children: [
           Positioned.fill(child: content),
@@ -943,59 +1180,52 @@ class _BrowserScreenState extends State<BrowserScreen>
       );
     }
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GlassChrome(
-            dark: dark,
-            intensity: s.glass,
-            radius: radius,
-            fill: priv ? const Color(0xFF2A1F4D).withValues(alpha: 0.60) : null,
-            padding: EdgeInsetsDirectional.only(
-                start: ui.lerpDouble(14, 12, c)!,
-                end: ui.lerpDouble(8, 12, c)!),
-            child: content,
-          ),
-        ),
-        if (loading)
-          Positioned(
-            left: radius * 0.6,
-            right: radius * 0.6,
-            bottom: 1.5,
-            height: 2.5,
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: FractionallySizedBox(
-                widthFactor: progress.clamp(0.05, 1.0),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(2),
-                    gradient: LinearGradient(
-                        colors: Skin.neon
-                            ? const [Skin.neonCyan, Skin.neonMagenta]
-                            : [s.accent, s.accent.withValues(alpha: 0.7)]),
-                  ),
-                ),
-              ),
+    return LayoutBuilder(builder: (context, box) {
+      final h = box.maxHeight.isFinite ? box.maxHeight : 44.0;
+      final radius = h / 2;
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: GlassChrome(
+              dark: dark,
+              intensity: s.glass,
+              radius: radius,
+              fill: priv
+                  ? const Color(0xFF2A1F4D).withValues(alpha: 0.60)
+                  : (onHome ? Skin.popupFill(dark) : null),
+              child: const SizedBox.expand(),
             ),
           ),
-      ],
-    );
+          if (!blank)
+            Positioned.fill(
+              child: LoadFill(
+                  progress: progress, loading: loading, radius: radius),
+            ),
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(
+                  start: ui.lerpDouble(onHome ? 18 : 14, 12, c)!,
+                  end: ui.lerpDouble(8, 12, c)!),
+              child: content,
+            ),
+          ),
+        ],
+      );
+    });
   }
 
   Widget _findBar(bool dark) {
     final t = s.t;
     final grey = Skin.secondary(dark);
     final tab = _tab;
-    final bottom =
-        (_keyboard > 0 ? _keyboard : MediaQuery.paddingOf(context).bottom) + 10;
     return Padding(
-      padding: EdgeInsets.fromLTRB(14, 6, 14, bottom),
+      padding:
+          EdgeInsets.fromLTRB(12, MediaQuery.paddingOf(context).top + 6, 12, 8),
       child: Row(
         children: [
           Expanded(
             child: SizedBox(
-              height: 48,
+              height: 44,
               child: GlassChrome(
                 dark: dark,
                 intensity: s.glass,
@@ -1075,7 +1305,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   /// Local suggestions (history + bookmarks), never sent anywhere.
-  Widget _suggestions(bool dark) {
+  Widget _suggestions(bool dark, double top) {
     final t = s.t;
     final q = _address.text.trim().toLowerCase();
     final seen = <String>{};
@@ -1097,8 +1327,6 @@ class _BrowserScreenState extends State<BrowserScreen>
     addFrom(browser.history, false);
     final searchRow = q.isNotEmpty;
     if (items.isEmpty && !searchRow) return const SizedBox.shrink();
-    final bottom =
-        (_keyboard > 0 ? _keyboard : MediaQuery.paddingOf(context).bottom) + 68;
     final fg = Skin.fg(dark);
     final grey = Skin.secondary(dark);
     Widget row(IconData icon, List<Color> colors, String title, String sub,
@@ -1138,13 +1366,16 @@ class _BrowserScreenState extends State<BrowserScreen>
       );
     }
 
+    final room = MediaQuery.sizeOf(context).height -
+        top -
+        (_keyboard > 0 ? _keyboard : MediaQuery.paddingOf(context).bottom) -
+        16;
     return Positioned(
-      left: 14,
-      right: 14,
-      bottom: bottom,
+      left: 12,
+      right: 12,
+      top: top,
       child: ConstrainedBox(
-        constraints:
-            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+        constraints: BoxConstraints(maxHeight: room.clamp(80.0, 520.0)),
         child: GlassChrome(
           dark: dark,
           radius: 24,
@@ -1184,198 +1415,86 @@ class _BrowserScreenState extends State<BrowserScreen>
 }
 
 // ---------------------------------------------------------------------------
-// Start page (blank tab): privacy report + favorites over the wallpaper.
+// Page progress inside the address pill: a soft green fill that grows from
+// the start edge (RTL aware), never runs backwards, and fades out when the
+// page has loaded.
 // ---------------------------------------------------------------------------
 
-class StartPage extends StatelessWidget {
-  final AppSettings settings;
-  final BrowserTab tab;
-  final ValueChanged<String> onOpen;
-  const StartPage(
+class LoadFill extends StatefulWidget {
+  final double progress;
+  final bool loading;
+  final double radius;
+  const LoadFill(
       {super.key,
-      required this.settings,
-      required this.tab,
-      required this.onOpen});
+      required this.progress,
+      required this.loading,
+      required this.radius});
+  @override
+  State<LoadFill> createState() => _LoadFillState();
+}
+
+class _LoadFillState extends State<LoadFill> with TickerProviderStateMixin {
+  static const _color = Color(0x4034C759); // #34C759 at 25%
+  late final AnimationController _w = AnimationController(
+      vsync: this, value: widget.loading ? widget.progress : 0);
+  late final AnimationController _o =
+      AnimationController(vsync: this, value: widget.loading ? 1 : 0);
+
+  @override
+  void didUpdateWidget(LoadFill old) {
+    super.didUpdateWidget(old);
+    if (widget.loading) {
+      if (!old.loading || _o.value < 0.05) {
+        _w.value = 0;
+      }
+      _o.animateTo(1,
+          duration: const Duration(milliseconds: 160), curve: Curves.easeOut);
+      final target = widget.progress.clamp(0.04, 1.0);
+      if (target > _w.value) {
+        _w.animateTo(target,
+            duration: const Duration(milliseconds: 380),
+            curve: Curves.easeOutCubic);
+      }
+    } else if (old.loading) {
+      _w.animateTo(1,
+          duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
+      _o.animateTo(0,
+          duration: const Duration(milliseconds: 700),
+          curve: const Interval(0.35, 1, curve: Curves.easeOut));
+    }
+  }
+
+  @override
+  void dispose() {
+    _w.dispose();
+    _o.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final s = settings;
-    final t = s.t;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final fg = Skin.fg(dark);
-    final grey = Skin.secondary(dark);
-    final favs = browser.bookmarks.take(8).toList();
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-          18, 28, 18, 120 + MediaQuery.paddingOf(context).bottom),
-      children: [
-        Center(
-          child: GlassIcon(
-            icon: tab.incognito
-                ? Icons.visibility_off_rounded
-                : Icons.public_rounded,
-            colors: tab.incognito
-                ? GlassPalette.violet
-                : [s.accent, const Color(0xFFBF5AF2)],
-            size: 74,
-          ),
-        ),
-        const SizedBox(height: 14),
-        Text(tab.incognito ? t.privateTab : t.appName,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: fg, fontSize: 26, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 2),
-        Text(t.tagline,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: grey, fontSize: 14, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 22),
-        if (tab.incognito) ...[
-          Glass(
-            dark: dark,
-            radius: 22,
-            padding: const EdgeInsets.all(16),
-            child: Text(
-                browser.privateSupported
-                    ? t.privateIntro
-                    : '${t.privateIntro}\n\n${t.privateLimited}',
-                style: TextStyle(color: fg, fontSize: 14, height: 1.6)),
-          ),
-          const SizedBox(height: 16),
-        ],
-        Glass(
-          dark: dark,
-          radius: 22,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  GlassIcon(
-                      icon: Icons.shield_rounded,
-                      colors: GlassPalette.indigo,
-                      size: 30),
-                  const SizedBox(width: 10),
-                  Text(t.privacyReport,
-                      style: TextStyle(
-                          color: fg,
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(t.n(browser.totalBlocked),
-                  style: TextStyle(
-                      color: Skin.neon ? Skin.neonCyan : s.accent,
-                      fontSize: 34,
-                      fontWeight: FontWeight.w800)),
-              Text('${t.trackersBlocked} · ${t.allTime}',
-                  style: TextStyle(
-                      color: grey, fontSize: 13, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _chip(t.httpsUpgraded, s.httpsOnly, dark),
-                  _chip(t.blockTrackers, s.blockTrackers, dark),
-                  _chip(t.noTelemetry, true, dark),
-                  if (s.doh) _chip('DoH · Quad9', true, dark),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 6, bottom: 10),
-          child: Text(t.favorites,
-              style: TextStyle(
-                  color: grey, fontSize: 13, fontWeight: FontWeight.w700)),
-        ),
-        if (favs.isEmpty)
-          Glass(
-            dark: dark,
-            radius: 22,
-            padding: const EdgeInsets.all(16),
-            child: Text(t.noFavorites,
-                style: TextStyle(color: grey, fontSize: 13.5, height: 1.5)),
-          )
-        else
-          Wrap(
-            spacing: 10,
-            runSpacing: 14,
-            alignment: WrapAlignment.start,
-            children: [
-              for (var i = 0; i < favs.length; i++)
-                SizedBox(
-                  width: (MediaQuery.sizeOf(context).width - 36 - 30) / 4,
-                  child: Pressable(
-                    onTap: () => onOpen(favs[i].url),
-                    child: Column(
-                      children: [
-                        GlassIcon(
-                          icon: Icons.language_rounded,
-                          colors: _favColors[i % _favColors.length],
-                          size: 54,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                            favs[i].title.isEmpty
-                                ? displayHost(favs[i].url)
-                                : favs[i].title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                color: fg,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600)),
-                      ],
-                    ),
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_w, _o]),
+        builder: (context, _) {
+          if (_o.value <= 0.001) return const SizedBox.shrink();
+          return Opacity(
+            opacity: _o.value.clamp(0.0, 1.0),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(widget.radius),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FractionallySizedBox(
+                  widthFactor: _w.value.clamp(0.0, 1.0),
+                  heightFactor: 1,
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(color: _color),
                   ),
                 ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  static const _favColors = [
-    GlassPalette.blue,
-    GlassPalette.pink,
-    GlassPalette.green,
-    GlassPalette.orange,
-    GlassPalette.violet,
-    GlassPalette.teal,
-    GlassPalette.red,
-    GlassPalette.indigo,
-  ];
-
-  Widget _chip(String label, bool on, bool dark) {
-    final c = on ? const Color(0xFF30D158) : Skin.secondary(dark);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
-        color: c.withValues(alpha: 0.14),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-              on
-                  ? Icons.check_circle_rounded
-                  : Icons.remove_circle_outline_rounded,
-              size: 14,
-              color: c),
-          const SizedBox(width: 5),
-          Text(label,
-              style: TextStyle(
-                  color: c, fontSize: 12, fontWeight: FontWeight.w700)),
-        ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

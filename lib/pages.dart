@@ -326,7 +326,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
   void initState() {
     super.initState();
     _refresh();
-    _poll = Timer.periodic(const Duration(seconds: 1), (_) {
+    _poll = Timer.periodic(const Duration(milliseconds: 700), (_) {
       if (_items
           .any((d) => d['status'] == 'running' || d['status'] == 'pending')) {
         _refresh();
@@ -383,72 +383,145 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
+  String _speed(num bps) => bps <= 0 ? '' : '${_size(bps)}/s';
+
   Widget _row(Map<String, Object?> d, bool dark) {
     final t = s.t;
     final id = (d['id'] as num?)?.toInt() ?? 0;
     final status = d['status'] as String? ?? '';
     final done = (d['done'] as num?) ?? 0;
     final total = (d['total'] as num?) ?? -1;
+    final speed = (d['speed'] as num?) ?? 0;
     final title = (d['title'] as String?) ?? '';
+    final running = status == 'running' || status == 'pending';
+    final sizes = '${_size(done)}${total > 0 ? ' / ${_size(total)}' : ''}';
     final label = switch (status) {
       'done' => '${t.dlDone} · ${_size(total)}',
-      'failed' => t.dlFailed,
-      'paused' => t.dlPaused,
+      'failed' => '${t.dlFailed} · $sizes',
+      'paused' => '${t.dlPaused} · $sizes',
       'pending' => t.dlPending,
-      _ =>
-        '${t.dlRunning} · ${_size(done)}${total > 0 ? ' / ${_size(total)}' : ''}',
+      _ => [sizes, _speed(speed)].where((e) => e.isNotEmpty).join(' · '),
     };
-    final running = status == 'running' || status == 'pending';
-    return Column(
-      children: [
-        pageRow(
-          dark: dark,
-          icon: status == 'done'
-              ? Icons.insert_drive_file_rounded
-              : (status == 'failed'
-                  ? Icons.error_rounded
-                  : Icons.downloading_rounded),
-          colors: status == 'failed'
-              ? GlassPalette.red
-              : (status == 'done' ? GlassPalette.green : GlassPalette.blue),
-          title: title,
-          subtitle: label,
-          onTap: status == 'done'
-              ? () async {
-                  final ok = await WebBridge.openDownload(id);
-                  if (!ok && mounted) _toast(this.context, t.cantOpen);
-                }
-              : null,
-          onLongPress: () => showGlassMenu(context, s, items: [
-            if (status == 'done')
-              GlassMenuItem(
-                  icon: Icons.open_in_new_rounded,
-                  label: t.open,
-                  onTap: () => WebBridge.openDownload(id)),
-            GlassMenuItem(
-                icon: Icons.delete_rounded,
-                label: t.remove,
-                destructive: true,
-                onTap: () async {
-                  await WebBridge.removeDownload(id);
-                  _refresh();
-                }),
-          ]),
-        ),
-        if (running && total > 0)
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(60, 0, 16, 10),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: (done / total).clamp(0.0, 1.0).toDouble(),
-                minHeight: 4,
-                color: s.accent,
-                backgroundColor: Skin.hairline(dark),
-              ),
-            ),
+    final accent = Skin.neon ? Skin.neonCyan : s.accent;
+    Widget action(IconData icon, String tip, VoidCallback onTap,
+            {bool danger = false}) =>
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 6),
+          child: GlassCircleButton(
+            icon: icon,
+            size: 34,
+            iconSize: 18,
+            dark: dark,
+            intensity: s.glass,
+            tooltip: tip,
+            iconColor: danger ? Skin.destructive : null,
+            onTap: () async {
+              onTap();
+              await Future<void>.delayed(const Duration(milliseconds: 250));
+              _refresh();
+            },
           ),
-      ],
+        );
+    final buttons = <Widget>[
+      if (running)
+        action(Icons.pause_rounded, t.pause, () => WebBridge.pauseDownload(id)),
+      if (status == 'paused' || status == 'failed')
+        action(Icons.play_arrow_rounded, t.resume,
+            () => WebBridge.resumeDownload(id)),
+      if (status != 'done')
+        action(Icons.close_rounded, t.cancel,
+            () => WebBridge.cancelDownload(id),
+            danger: true),
+    ];
+    final fraction =
+        total > 0 ? (done / total).clamp(0.0, 1.0).toDouble() : null;
+    return InkWell(
+      borderRadius: BorderRadius.circular(22),
+      onTap: status == 'done'
+          ? () async {
+              final ok = await WebBridge.openDownload(id);
+              if (!ok && mounted) _toast(this.context, t.cantOpen);
+            }
+          : null,
+      onLongPress: () => showGlassMenu(context, s, title: title, items: [
+        if (status == 'done')
+          GlassMenuItem(
+              icon: Icons.open_in_new_rounded,
+              label: t.open,
+              onTap: () => WebBridge.openDownload(id)),
+        GlassMenuItem(
+            icon: Icons.delete_rounded,
+            label: t.remove,
+            destructive: true,
+            onTap: () async {
+              await WebBridge.removeDownload(id);
+              _refresh();
+            }),
+      ]),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                GlassIcon(
+                    icon: switch (status) {
+                      'done' => Icons.insert_drive_file_rounded,
+                      'failed' => Icons.error_rounded,
+                      'paused' => Icons.pause_circle_rounded,
+                      _ => Icons.downloading_rounded,
+                    },
+                    colors: switch (status) {
+                      'done' => GlassPalette.green,
+                      'failed' => GlassPalette.red,
+                      'paused' => GlassPalette.amber,
+                      _ => GlassPalette.blue,
+                    },
+                    size: 34),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: textDirOf(title),
+                          style: TextStyle(
+                              color: Skin.fg(dark),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600)),
+                      Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: Skin.secondary(dark), fontSize: 12.5)),
+                    ],
+                  ),
+                ),
+                ...buttons,
+              ],
+            ),
+            if (status != 'done')
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(46, 8, 6, 0),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: running && fraction == null ? null : (fraction ?? 0),
+                    minHeight: 4,
+                    color: status == 'failed'
+                        ? Skin.destructive
+                        : (status == 'paused'
+                            ? const Color(0xFFFF9F0A)
+                            : accent),
+                    backgroundColor: Skin.hairline(dark),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

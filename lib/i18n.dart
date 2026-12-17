@@ -1,4 +1,9 @@
-/// UI strings for NeonBrowser: Persian (default, RTL) and English.
+import 'i18n_tables.dart';
+
+/// UI strings for NeonBrowser. Every string is written as English +
+/// Persian here; the ten other languages are looked up by the English text
+/// in i18n_tables.dart (falling back to English). English is the default;
+/// Persian and Arabic are RTL.
 /// Same pattern as Neon Message: `final t = Strings.of(code); t.newTab`.
 class Strings {
   final String code;
@@ -8,21 +13,46 @@ class Strings {
 
   /// Supported languages: code, native name, English name.
   static const List<Map<String, String>> languages = [
-    {'code': 'fa', 'native': 'فارسی', 'english': 'Persian'},
     {'code': 'en', 'native': 'English', 'english': 'English'},
+    {'code': 'fa', 'native': 'فارسی', 'english': 'Persian'},
+    {'code': 'ar', 'native': 'العربية', 'english': 'Arabic'},
+    {'code': 'tr', 'native': 'Türkçe', 'english': 'Turkish'},
+    {'code': 'de', 'native': 'Deutsch', 'english': 'German'},
+    {'code': 'fr', 'native': 'Français', 'english': 'French'},
+    {'code': 'es', 'native': 'Español', 'english': 'Spanish'},
+    {'code': 'ru', 'native': 'Русский', 'english': 'Russian'},
+    {'code': 'zh', 'native': '简体中文', 'english': 'Chinese (Simplified)'},
+    {'code': 'hi', 'native': 'हिन्दी', 'english': 'Hindi'},
+    {'code': 'pt', 'native': 'Português', 'english': 'Portuguese'},
+    {'code': 'ja', 'native': '日本語', 'english': 'Japanese'},
   ];
 
-  bool get isRtl => code == 'fa';
+  bool get isRtl => code == 'fa' || code == 'ar';
 
-  String _p(String en, String fa) => code == 'fa' ? fa : en;
+  String _p(String en, String fa) {
+    if (code == 'en') return en;
+    if (code == 'fa') return fa;
+    return kTranslations[code]?[en] ?? en;
+  }
 
-  /// Persian digits for counters in Persian UI.
+  /// Like [_p] for templates with {name} placeholders.
+  String _f(String en, String fa, Map<String, String> args) {
+    var s = _p(en, fa);
+    args.forEach((k, v) => s = s.replaceAll('{$k}', v));
+    return s;
+  }
+
+  /// Native digits for counters in Persian / Arabic UI.
   String n(num value) {
     final s = value.toString();
-    if (code != 'fa') return s;
-    const fa = '۰۱۲۳۴۵۶۷۸۹';
+    final digits = switch (code) {
+      'fa' => '۰۱۲۳۴۵۶۷۸۹',
+      'ar' => '٠١٢٣٤٥٦٧٨٩',
+      _ => '',
+    };
+    if (digits.isEmpty) return s;
     return s.replaceAllMapped(
-        RegExp(r'[0-9]'), (m) => fa[int.parse(m.group(0)!)]);
+        RegExp(r'[0-9]'), (m) => digits[int.parse(m.group(0)!)]);
   }
 
   String get appName => _p('NeonBrowser', 'نئون براوزر');
@@ -48,7 +78,7 @@ class Strings {
   String get suggestionHistory => _p('History', 'تاریخچه');
   String get suggestionBookmark => _p('Bookmark', 'نشانک');
   String searchWith(String engine) =>
-      _p('Search with $engine', 'جستجو با $engine');
+      _f('Search with {e}', 'جستجو با {e}', {'e': engine});
 
   // Tabs
   String get tabs => _p('Tabs', 'زبانه‌ها');
@@ -101,8 +131,8 @@ class Strings {
   String get trackersBlocked => _p('Trackers blocked', 'ردیاب مسدودشده');
   String trackersOnPage(int count) => count == 0
       ? _p('No trackers found on this page', 'ردیابی در این صفحه پیدا نشد')
-      : _p('$count trackers blocked on this page',
-          '${n(count)} ردیاب در این صفحه مسدود شد');
+      : _f('{n} trackers blocked on this page',
+          '{n} ردیاب در این صفحه مسدود شد', {'n': n(count)});
   String get siteProtection =>
       _p('Tracker protection on this site', 'محافظت از ردیاب در این سایت');
   String get siteProtectionOffHint => _p(
@@ -119,9 +149,10 @@ class Strings {
 
   // HTTPS fallback / errors
   String get httpsFailedTitle => _p('No secure version', 'نسخه امن پیدا نشد');
-  String httpsFailedBody(String host) => _p(
-      'HTTPS did not work for $host. Load the insecure http:// page anyway?',
-      'اتصال HTTPS برای $host کار نکرد. صفحه ناامن http:// را باز کنم؟');
+  String httpsFailedBody(String host) => _f(
+      'HTTPS did not work for {h}. Load the insecure http:// page anyway?',
+      'اتصال HTTPS برای {h} کار نکرد. صفحه ناامن http:// را باز کنم؟',
+      {'h': host});
   String get loadInsecure => _p('Load anyway', 'باز کن');
   String get sslError => _p(
       'The site\'s certificate is not valid, so the page was blocked.',
@@ -141,7 +172,7 @@ class Strings {
 
   // Downloads
   String downloadStarted(String name) =>
-      _p('Downloading $name', 'در حال دانلود $name');
+      _f('Downloading {f}', 'در حال دانلود {f}', {'f': name});
   String get downloadFailed =>
       _p('This file can\'t be downloaded', 'این فایل قابل دانلود نیست');
   String get noDownloads => _p('No downloads yet', 'هنوز دانلودی نیست');
@@ -205,17 +236,26 @@ class Strings {
   String get privacy => _p('Privacy & security', 'حریم خصوصی و امنیت');
   String get blockTrackers =>
       _p('Block trackers & ads', 'مسدودسازی ردیاب‌ها و تبلیغات');
-  String blockTrackersHint(int size) => _p(
-      'Stops ${size > 0 ? '$size ' : ''}known tracker and ad domains (EasyList + EasyPrivacy) before they load.',
-      '${size > 0 ? '${n(size)} ' : ''}دامنه شناخته‌شده ردیاب و تبلیغات (EasyList و EasyPrivacy) پیش از بارگذاری مسدود می‌شوند.');
+  String blockTrackersHint(int size) => _f(
+      'Stops {n}known tracker and ad domains (EasyList + EasyPrivacy) before they load.',
+      '{n}دامنه شناخته‌شده ردیاب و تبلیغات (EasyList و EasyPrivacy) پیش از بارگذاری مسدود می‌شوند.',
+      {'n': size > 0 ? '${n(size)} ' : ''});
   String get httpsOnly => _p('HTTPS by default', 'HTTPS به‌صورت پیش‌فرض');
   String get httpsOnlyHint => _p(
       'Upgrades http:// links to https:// and asks before opening an insecure page.',
       'پیوندهای http:// را به https:// ارتقا می‌دهد و پیش از باز کردن صفحه ناامن می‌پرسد.');
-  String get doh => _p('DNS over HTTPS (Quad9)', 'DNS روی HTTPS (Quad9)');
+  String get doh => _p('DNS over HTTPS', 'DNS روی HTTPS');
   String get dohHint => _p(
-      'Looks sites up through Quad9\'s encrypted resolver. Partial: requests Android WebView does not let apps intercept (form posts, redirects, media streams) still use the system DNS.',
-      'نام سایت‌ها از طریق سرور رمزنگاری‌شده Quad9 پیدا می‌شوند. جزئی: درخواست‌هایی که WebView اندروید اجازه رهگیری‌شان را نمی‌دهد (ارسال فرم، ریدایرکت، پخش رسانه) همچنان از DNS سیستم استفاده می‌کنند.');
+      'Looks sites up through the encrypted resolver chosen below. Partial: requests Android WebView does not let apps intercept (form posts, redirects, media streams) still use the system DNS.',
+      'نام سایت‌ها از طریق سرور رمزنگاری‌شده‌ای که پایین انتخاب می‌کنی پیدا می‌شوند. جزئی: درخواست‌هایی که WebView اندروید اجازه رهگیری‌شان را نمی‌دهد (ارسال فرم، ریدایرکت، پخش رسانه) همچنان از DNS سیستم استفاده می‌کنند.');
+  String get dnsProvider => _p('DNS provider', 'ارائه‌دهنده DNS');
+  String get custom => _p('Custom…', 'سفارشی…');
+  String get customDohTitle => _p('Custom DoH server', 'سرور DoH سفارشی');
+  String get customDohHint => _p(
+      'Enter the full DNS-over-HTTPS address, e.g. https://dns.example.com/dns-query',
+      'آدرس کامل DNS روی HTTPS را وارد کن، مثلاً https://dns.example.com/dns-query');
+  String get invalidDohUrl =>
+      _p('That is not a valid https:// address', 'این آدرس https:// معتبر نیست');
   String get antiFingerprint => _p('Anti-fingerprinting', 'ضد انگشت‌نگاری');
   String get antiFingerprintHint => _p(
       'Generic user agent and hardware values, noise on canvas reads, generic WebGL, WebRTC off. Some sites may break.',
@@ -240,11 +280,11 @@ class Strings {
       _p('App Tracking Protection', 'محافظت از ردیابی برنامه‌ها');
   String get beta => _p('BETA', 'آزمایشی');
   String get appTrackingHint => _p(
-      'A local VPN that only sees DNS lookups and blocks tracker domains inside your other apps. Only normal DNS queries leave your phone (to Quad9). Apps with their own secure DNS, and Private DNS in strict mode, bypass it.',
-      'یک VPN محلی که فقط درخواست‌های DNS را می‌بیند و دامنه‌های ردیاب را در برنامه‌های دیگر مسدود می‌کند. فقط پرسش‌های عادی DNS (به Quad9) از گوشی خارج می‌شوند. برنامه‌هایی با DNS امن اختصاصی و «DNS خصوصی» در حالت سخت‌گیرانه از آن عبور می‌کنند.');
-  String appTrackingBlocked(int count) => _p(
-      '$count tracking attempts blocked in apps',
-      '${n(count)} تلاش ردیابی در برنامه‌ها مسدود شد');
+      'A local VPN that only sees DNS lookups and blocks tracker domains inside your other apps. Other lookups are sent encrypted to your chosen DNS provider. Apps with their own secure DNS, and Private DNS in strict mode, bypass it.',
+      'یک VPN محلی که فقط درخواست‌های DNS را می‌بیند و دامنه‌های ردیاب را در برنامه‌های دیگر مسدود می‌کند. بقیه پرسش‌ها رمزنگاری‌شده به ارائه‌دهنده DNS انتخابی تو فرستاده می‌شوند. برنامه‌هایی با DNS امن اختصاصی و «DNS خصوصی» در حالت سخت‌گیرانه از آن عبور می‌کنند.');
+  String appTrackingBlocked(int count) => _f(
+      '{n} tracking attempts blocked in apps',
+      '{n} تلاش ردیابی در برنامه‌ها مسدود شد', {'n': n(count)});
   String get vpnDenied =>
       _p('VPN permission was not granted', 'مجوز VPN داده نشد');
 
@@ -267,4 +307,57 @@ class Strings {
       'Chromium (Android System WebView)', 'کرومیوم (Android System WebView)');
   String get openSource => _p('Tracker lists: EasyList & EasyPrivacy',
       'فهرست ردیاب‌ها: EasyList و EasyPrivacy');
+
+  // Top bar / home page
+  String get home => _p('Home', 'خانه');
+  String get addShortcut => _p('Add', 'افزودن');
+  String get edit => _p('Edit', 'ویرایش');
+  String get save => _p('Save', 'ذخیره');
+  String get name => _p('Name', 'نام');
+  String get address => _p('Address', 'آدرس');
+  String get background => _p('Background', 'پس‌زمینه');
+  String get wpLiquid => _p('Liquid', 'مایع');
+  String get wpSoftGrey => _p('Soft grey', 'خاکستری روشن');
+  String get onLaunch => _p('On app launch', 'هنگام باز شدن برنامه');
+  String get launchLastTab => _p('Show last tab', 'نمایش آخرین زبانه');
+  String get launchHome => _p('Show home page', 'نمایش صفحه خانه');
+
+  // Downloads
+  String get pause => _p('Pause', 'توقف موقت');
+  String get resume => _p('Resume', 'ادامه');
+
+  // Passwords
+  String get passwords => _p('Passwords', 'گذرواژه‌ها');
+  String get savedPasswords => _p('Saved passwords', 'گذرواژه‌های ذخیره‌شده');
+  String get offerSavePasswords =>
+      _p('Save & fill passwords', 'ذخیره و پرکردن گذرواژه‌ها');
+  String get offerSavePasswordsHint => _p(
+      'Offers to save a password after you sign in, and fills it in on the same site next time.',
+      'پس از ورود به سایت پیشنهاد ذخیره گذرواژه می‌دهد و دفعه بعد در همان سایت آن را پر می‌کند.');
+  String get savePasswordQ => _p('Save password?', 'گذرواژه ذخیره شود؟');
+  String get updatePasswordQ =>
+      _p('Update password?', 'گذرواژه به‌روز شود؟');
+  String get update => _p('Update', 'به‌روزرسانی');
+  String get notNow => _p('Not now', 'الان نه');
+  String get passwordSaved => _p('Password saved', 'گذرواژه ذخیره شد');
+  String get chooseAccount => _p('Sign in as', 'ورود با');
+  String get username => _p('Username', 'نام کاربری');
+  String get password => _p('Password', 'گذرواژه');
+  String get copyUsername => _p('Copy username', 'کپی نام کاربری');
+  String get copyPassword => _p('Copy password', 'کپی گذرواژه');
+  String get copied => _p('Copied', 'کپی شد');
+  String get show => _p('Show', 'نمایش');
+  String get noPasswords =>
+      _p('No saved passwords yet', 'هنوز گذرواژه‌ای ذخیره نشده');
+  String get noResults => _p('No results', 'نتیجه‌ای نیست');
+  String get searchPasswords => _p('Search passwords', 'جستجوی گذرواژه‌ها');
+  String get deletePasswordQ =>
+      _p('Delete this password?', 'این گذرواژه حذف شود؟');
+  String get noScreenLock => _p(
+      'Set a screen lock on your phone to view saved passwords',
+      'برای دیدن گذرواژه‌ها یک قفل صفحه روی گوشی تنظیم کن');
+  String get authTitle => _p('Verify it\'s you', 'تأیید هویت');
+  String get passwordsHint => _p(
+      'Passwords never leave this phone: no sync, no cloud. They are encrypted with a key kept in Android\'s secure hardware, and viewing or copying one asks for your fingerprint, face or screen lock.',
+      'گذرواژه‌ها هرگز از این گوشی خارج نمی‌شوند: بدون همگام‌سازی و بدون فضای ابری. با کلیدی در سخت‌افزار امن اندروید رمزنگاری می‌شوند و دیدن یا کپی کردنشان اثر انگشت، چهره یا قفل صفحه را می‌خواهد.');
 }

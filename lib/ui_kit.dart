@@ -178,6 +178,14 @@ class Wallpaper extends StatelessWidget {
     // The Neon skin always runs dark, so 'white' / 'grey' paint their
     // dark counterparts (black / graphite) there.
     switch (id) {
+      case 'img_grey':
+      case 'img_aurora':
+      case 'img_liquid':
+        return Image.asset('assets/wallpapers/${id.substring(4)}.webp',
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            cacheWidth: cacheWidth,
+            errorBuilder: (_, __, ___) => _ios26(dark));
       case 'custom':
         if (path.isEmpty) return _ios26(dark);
         return Stack(
@@ -1259,6 +1267,21 @@ class GlassMenuItem {
   });
 }
 
+/// Round glass button in a menu's top action row (Chrome-style).
+class GlassMenuAction {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool enabled;
+  final bool active;
+  const GlassMenuAction(
+      {required this.icon,
+      required this.label,
+      required this.onTap,
+      this.enabled = true,
+      this.active = false});
+}
+
 /// Rect of the widget behind [key] in global coordinates (menu anchor).
 Rect? rectOf(GlobalKey key) {
   final box = key.currentContext?.findRenderObject();
@@ -1269,7 +1292,10 @@ Rect? rectOf(GlobalKey key) {
 /// Shows the compact glass popup. [anchor] is a widget rect (e.g. the
 /// header filter button); without it the menu opens at the last touch.
 Future<void> showGlassMenu(BuildContext context, AppSettings s,
-    {String? title, required List<GlassMenuItem> items, Rect? anchor}) {
+    {String? title,
+    required List<GlassMenuItem> items,
+    Rect? anchor,
+    List<GlassMenuAction> actions = const []}) {
   final size = MediaQuery.sizeOf(context);
   final point = lastPointerDown ?? size.center(Offset.zero);
   final rect = anchor ?? Rect.fromCenter(center: point, width: 2, height: 2);
@@ -1278,6 +1304,7 @@ Future<void> showGlassMenu(BuildContext context, AppSettings s,
     anchor: rect,
     title: title,
     items: items,
+    actions: actions,
     barrierLabel:
         MaterialLocalizations.of(context).modalBarrierDismissLabel,
   ));
@@ -1288,10 +1315,12 @@ class _GlassPopupRoute extends PopupRoute<void> {
   final Rect anchor;
   final String? title;
   final List<GlassMenuItem> items;
+  final List<GlassMenuAction> actions;
   _GlassPopupRoute({
     required this.s,
     required this.anchor,
     required this.items,
+    this.actions = const [],
     required this.barrierLabel,
     this.title,
   });
@@ -1328,7 +1357,8 @@ class _GlassPopupRoute extends PopupRoute<void> {
         curve: const Interval(0, 0.5, curve: Curves.easeOut),
         reverseCurve: Curves.easeOut);
     final body = RepaintBoundary(
-        child: _GlassPopupBody(s: s, title: title, items: items));
+        child: _GlassPopupBody(
+            s: s, title: title, items: items, actions: actions));
     return CustomSingleChildLayout(
       delegate: _PopupLayout(anchor: anchor, padding: mq.padding + mq.viewInsets),
       child: FadeTransition(
@@ -1389,7 +1419,57 @@ class _GlassPopupBody extends StatelessWidget {
   final AppSettings s;
   final String? title;
   final List<GlassMenuItem> items;
-  const _GlassPopupBody({required this.s, required this.items, this.title});
+  final List<GlassMenuAction> actions;
+  const _GlassPopupBody(
+      {required this.s,
+      required this.items,
+      this.title,
+      this.actions = const []});
+
+  Widget _actionRow(BuildContext context, bool dark) {
+    final fg = Skin.fg(dark);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          for (final a in actions)
+            Opacity(
+              opacity: a.enabled ? 1 : 0.35,
+              child: Pressable(
+                semanticLabel: a.label,
+                enabled: a.enabled,
+                onTap: a.enabled
+                    ? () {
+                        Navigator.of(context).pop();
+                        a.onTap();
+                      }
+                    : null,
+                child: Tooltip(
+                  message: a.label,
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: GlassChrome(
+                      dark: dark,
+                      radius: 20,
+                      backdrop: false,
+                      child: Center(
+                        child: Icon(a.icon,
+                            size: 21,
+                            color: a.active
+                                ? const Color(0xFFFFB800)
+                                : fg.withValues(alpha: 0.9)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1403,6 +1483,10 @@ class _GlassPopupBody extends StatelessWidget {
           color: Skin.hairline(dark),
         );
     final children = <Widget>[];
+    if (actions.isNotEmpty) {
+      children.add(_actionRow(context, dark));
+      children.add(divider());
+    }
     if (title != null && title!.isNotEmpty) {
       children.add(Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 2),
@@ -1944,3 +2028,150 @@ class GlassIconButton extends StatelessWidget {
 
 /// Gradient initial avatar. Plain circle — an SMS sender has no
 /// presence state to show.
+
+
+/// One text field of [showGlassPrompt].
+class PromptField {
+  final String label;
+  final String initial;
+  final bool obscure;
+  final TextInputType keyboard;
+  const PromptField(this.label,
+      {this.initial = '',
+      this.obscure = false,
+      this.keyboard = TextInputType.text});
+}
+
+/// Compact glass dialog with text fields; returns the values or null.
+Future<List<String>?> showGlassPrompt(BuildContext context, AppSettings s,
+    {required String title,
+    String? body,
+    required List<PromptField> fields,
+    String? confirmLabel}) {
+  final controllers = [
+    for (final f in fields) TextEditingController(text: f.initial)
+  ];
+  final t = s.t;
+  return showGeneralDialog<List<String>>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black.withValues(alpha: 0.25),
+    transitionDuration: NeonMotion.popupIn,
+    pageBuilder: (dialogContext, _, __) {
+      final dark = Theme.of(dialogContext).brightness == Brightness.dark;
+      final fg = Skin.fg(dark);
+      final grey = Skin.secondary(dark);
+      void submit() => Navigator.of(dialogContext)
+          .pop([for (final c in controllers) c.text]);
+      Widget button(String label, bool ok) => Expanded(
+            child: InkWell(
+              onTap: ok ? submit : () => Navigator.of(dialogContext).pop(),
+              child: SizedBox(
+                height: 46,
+                child: Center(
+                  child: Text(label,
+                      style: TextStyle(
+                          color: s.accent,
+                          fontSize: 16,
+                          fontWeight: ok ? FontWeight.w700 : FontWeight.w500)),
+                ),
+              ),
+            ),
+          );
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(dialogContext).bottom),
+          child: SizedBox(
+            width: 300,
+            child: GlassChrome(
+              dark: dark,
+              radius: 22,
+              sigma: GlassChrome.maxSigma,
+              fill: Skin.popupFill(dark),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+                      child: Column(
+                        children: [
+                          Text(title,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  color: fg,
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w800)),
+                          if (body != null) ...[
+                            const SizedBox(height: 6),
+                            Text(body,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: fg.withValues(alpha: 0.75),
+                                    fontSize: 13.5,
+                                    height: 1.5)),
+                          ],
+                          for (var i = 0; i < fields.length; i++) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12),
+                              decoration: BoxDecoration(
+                                color: fg.withValues(alpha: 0.07),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: TextField(
+                                controller: controllers[i],
+                                autofocus: i == 0,
+                                obscureText: fields[i].obscure,
+                                keyboardType: fields[i].keyboard,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                style: TextStyle(color: fg, fontSize: 15),
+                                cursorColor: s.accent,
+                                textInputAction: i == fields.length - 1
+                                    ? TextInputAction.done
+                                    : TextInputAction.next,
+                                onSubmitted: i == fields.length - 1
+                                    ? (_) => submit()
+                                    : null,
+                                decoration: InputDecoration(
+                                  hintText: fields[i].label,
+                                  hintStyle:
+                                      TextStyle(color: grey, fontSize: 15),
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Container(height: 0.6, color: Skin.hairline(dark)),
+                    Row(
+                      children: [
+                        button(t.cancel, false),
+                        Container(
+                            width: 0.6,
+                            height: 46,
+                            color: Skin.hairline(dark)),
+                        button(confirmLabel ?? t.done, true),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (ctx, anim, __, child) => FadeTransition(
+      opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
+      child: child,
+    ),
+  );
+}

@@ -20,11 +20,13 @@ part 'browser.dart';
 part 'tabs.dart';
 part 'pages.dart';
 part 'settings_page.dart';
+part 'home_page.dart';
+part 'passwords_page.dart';
 
 /// NeonBrowser — a private Android browser on the Chromium engine
 /// (Android System WebView), dressed like the other Neon apps: iOS 26
 /// liquid glass chrome, a floating search dock that collapses on scroll,
-/// three skins, wallpapers, dark/light, Persian (RTL) and English.
+/// three skins, wallpapers, dark/light, twelve languages (fa/ar RTL).
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -114,13 +116,63 @@ class SearchEngine {
       url.replaceFirst('%s', Uri.encodeQueryComponent(q));
 }
 
+/// DNS-over-HTTPS presets (ids mirrored in Kotlin Doh.PROVIDERS).
+class DohProvider {
+  final String id;
+  final String name;
+  final String url;
+  const DohProvider(this.id, this.name, this.url);
+
+  static const all = [
+    DohProvider('quad9', 'Quad9', 'https://dns.quad9.net/dns-query'),
+    DohProvider(
+        'cloudflare', 'Cloudflare 1.1.1.1', 'https://cloudflare-dns.com/dns-query'),
+    DohProvider('google', 'Google', 'https://dns.google/dns-query'),
+    DohProvider('adguard', 'AdGuard', 'https://dns.adguard-dns.com/dns-query'),
+    DohProvider('nextdns', 'NextDNS', 'https://dns.nextdns.io/dns-query'),
+    DohProvider('mullvad', 'Mullvad', 'https://dns.mullvad.net/dns-query'),
+    DohProvider('shecan', 'Shecan (شکن)', 'https://free.shecan.ir/dns-query'),
+    DohProvider(
+        'electro', 'Electro (الکترو)', 'https://dns.electrotm.org/dns-query'),
+    DohProvider('403', '403.online', 'https://dns.403.online/dns-query'),
+    DohProvider('begzar', 'Begzar (بگذر)', 'https://dns.begzar.ir/dns-query'),
+  ];
+
+  static DohProvider? byId(String id) {
+    for (final p in all) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+}
+
+/// A home page shortcut tile.
+class Shortcut {
+  final String title;
+  final String url;
+  const Shortcut(this.title, this.url);
+
+  static const defaults = [
+    Shortcut('Google', 'https://www.google.com'),
+    Shortcut('YouTube', 'https://www.youtube.com'),
+    Shortcut('Wikipedia', 'https://www.wikipedia.org'),
+    Shortcut('GitHub', 'https://github.com'),
+    Shortcut('X', 'https://x.com'),
+    Shortcut('Instagram', 'https://www.instagram.com'),
+    Shortcut('Reddit', 'https://www.reddit.com'),
+    Shortcut('ChatGPT', 'https://chatgpt.com'),
+  ];
+
+  Map<String, String> toJson() => {'t': title, 'u': url};
+}
+
 class AppSettings extends ChangeNotifier {
   // --- Look (same model as Neon Message) ---
   ThemeMode themeMode = ThemeMode.system;
-  String language = 'fa'; // Persian default; fa | en
+  String language = 'en'; // English default; see Strings.languages
   int accentIndex = 0;
   double glass = 0.75;
-  String wallpaper = 'ios26';
+  String wallpaper = 'img_grey'; // neutral grey liquid glass
   String wallpaperPath = '';
   int skin = 0; // 0 Liquid Glass, 1 Minimal, 2 Neon
 
@@ -139,8 +191,24 @@ class AppSettings extends ChangeNotifier {
   bool javascript = true;
   Set<String> siteAllowlist = {};
   bool appTrackingProtection = false;
+  String dohProvider = 'quad9';
+  String dohCustom = '';
+  bool savePasswords = true;
 
-  static const wallpapers = ['ios26', 'white', 'grey', 'dark', 'aurora'];
+  // --- Start-up & home page ---
+  String onLaunch = 'last'; // last | home
+  List<Shortcut> shortcuts = List.of(Shortcut.defaults);
+
+  static const wallpapers = [
+    'img_grey',
+    'img_aurora',
+    'img_liquid',
+    'ios26',
+    'white',
+    'grey',
+    'dark',
+    'aurora'
+  ];
   static const skinAccents = [0, 3, 5];
   static const accents = <Color>[
     Color(0xFF0A84FF),
@@ -157,8 +225,16 @@ class AppSettings extends ChangeNotifier {
 
   ThemeMode get effectiveThemeMode {
     if (skin == 2) return ThemeMode.dark;
-    if (wallpaper == 'white' || wallpaper == 'grey') return ThemeMode.light;
-    if (wallpaper == 'dark') return ThemeMode.dark;
+    if (wallpaper == 'white' ||
+        wallpaper == 'grey' ||
+        wallpaper == 'img_grey') {
+      return ThemeMode.light;
+    }
+    if (wallpaper == 'dark' ||
+        wallpaper == 'img_liquid' ||
+        wallpaper == 'img_aurora') {
+      return ThemeMode.dark;
+    }
     return themeMode;
   }
 
@@ -170,12 +246,14 @@ class AppSettings extends ChangeNotifier {
       _ => ThemeMode.system,
     };
     final lang = m['language'] as String?;
-    language = (lang == 'fa' || lang == 'en') ? lang! : language;
+    language = Strings.languages.any((l) => l['code'] == lang)
+        ? lang!
+        : language;
     accentIndex = (m['accentIndex'] as num?)?.toInt() ?? accentIndex;
     glass = (m['glass'] as num?)?.toDouble() ?? glass;
     wallpaper = (m['wallpaper'] as String?) ?? wallpaper;
     wallpaperPath = (m['wallpaperPath'] as String?) ?? wallpaperPath;
-    if (wallpaper == 'custom' && wallpaperPath.isEmpty) wallpaper = 'ios26';
+    if (wallpaper == 'custom' && wallpaperPath.isEmpty) wallpaper = 'img_grey';
     skin = ((m['skin'] as num?)?.toInt() ?? skin).clamp(0, 2);
     Skin.id = skin;
     searchEngine = (m['searchEngine'] as String?) ?? searchEngine;
@@ -192,6 +270,20 @@ class AppSettings extends ChangeNotifier {
     siteAllowlist = decodeStringList(m['siteAllowlist']).toSet();
     appTrackingProtection =
         (m['appTrackingProtection'] as bool?) ?? appTrackingProtection;
+    dohProvider = (m['dohProvider'] as String?) ?? dohProvider;
+    dohCustom = (m['dohCustom'] as String?) ?? dohCustom;
+    savePasswords = (m['savePasswords'] as bool?) ?? savePasswords;
+    onLaunch = (m['onLaunch'] as String?) ?? onLaunch;
+    final rawShortcuts = m['shortcuts'];
+    if (rawShortcuts is String && rawShortcuts.isNotEmpty) {
+      try {
+        shortcuts = [
+          for (final e in jsonDecode(rawShortcuts) as List)
+            if (e is Map && e['u'] is String)
+              Shortcut('${e['t'] ?? ''}', e['u'] as String)
+        ];
+      } catch (_) {}
+    }
     notifyListeners();
     return m;
   }
@@ -230,7 +322,7 @@ class AppSettings extends ChangeNotifier {
     });
     setAccent(skinAccents[v % skinAccents.length]);
     if (v == 2 && wallpaper != 'custom') setWallpaper('aurora');
-    if (prev == 2 && v != 2 && wallpaper == 'aurora') setWallpaper('ios26');
+    if (prev == 2 && v != 2 && wallpaper == 'aurora') setWallpaper('img_grey');
   }
 
   void setSearchEngine(String id) =>
@@ -254,6 +346,21 @@ class AppSettings extends ChangeNotifier {
       _set('javascript', v, () => javascript = v, native: true);
   void setAppTrackingProtection(bool v) =>
       _set('appTrackingProtection', v, () => appTrackingProtection = v);
+  void setDohProvider(String id, {String? custom}) {
+    if (custom != null) _set('dohCustom', custom, () => dohCustom = custom);
+    _set('dohProvider', id, () => dohProvider = id, native: true);
+  }
+
+  String get dohName => dohProvider == 'custom'
+      ? (hostOf(dohCustom).isEmpty ? dohCustom : hostOf(dohCustom))
+      : (DohProvider.byId(dohProvider)?.name ?? 'Quad9');
+  void setSavePasswords(bool v) =>
+      _set('savePasswords', v, () => savePasswords = v, native: true);
+  void setOnLaunch(String v) => _set('onLaunch', v, () => onLaunch = v);
+  void setShortcuts(List<Shortcut> list) => _set(
+      'shortcuts',
+      jsonEncode([for (final e in list) e.toJson()]),
+      () => shortcuts = List.of(list));
 
   bool isProtected(String host) => !siteAllowlist.contains(host);
 
@@ -292,6 +399,9 @@ class BrowserTab {
   bool canForward = false;
   int blocked = 0;
   bool desktop = false;
+  /// Showing the home page over a live page (Home button); [url] keeps
+  /// the page underneath so Back returns to it.
+  bool home = false;
   Uint8List? thumb;
 
   BrowserTab(
@@ -301,12 +411,12 @@ class BrowserTab {
       this.title = '',
       this.desktop = false});
 
-  bool get isBlank => url.isEmpty;
+  bool get isBlank => url.isEmpty || home;
   String get host => hostOf(url);
   bool get secure => url.startsWith('https://');
 
   Map<String, Object?> toJson() =>
-      {'id': id, 'url': url, 'title': title, 'desktop': desktop};
+      {'id': id, 'url': home ? '' : url, 'title': title, 'desktop': desktop};
 }
 
 class PageEntry {
@@ -640,6 +750,10 @@ class _NeonBrowserAppState extends State<NeonBrowserApp>
   Future<void> _boot() async {
     final m = await settings.load();
     browser.loadFrom(m);
+    if (settings.onLaunch == 'home') {
+      final cur = browser.current;
+      if (cur == null || !cur.isBlank) browser.newTab();
+    }
     browser.privateSupported = await WebBridge.privateSupported();
     if (mounted) setState(() => _ready = true);
   }
@@ -687,7 +801,9 @@ class _NeonBrowserAppState extends State<NeonBrowserApp>
           themeMode: settings.effectiveThemeMode,
           scrollBehavior: const NeonScrollBehavior(),
           locale: Locale(settings.language),
-          supportedLocales: const [Locale('fa'), Locale('en')],
+          supportedLocales: [
+            for (final l in Strings.languages) Locale(l['code']!)
+          ],
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,

@@ -144,6 +144,13 @@ class _SettingsPageState extends State<SettingsPage>
                 chevron: true),
             onTap: _pickLanguage),
         _divider(dark),
+        _row(Icons.rocket_launch_rounded, t.onLaunch, fg, dark,
+            colors: GlassPalette.violet,
+            trailing: _value(
+                s.onLaunch == 'home' ? t.launchHome : t.launchLastTab, dark,
+                chevron: true),
+            onTap: _pickLaunch),
+        _divider(dark),
         _row(Icons.open_in_browser_rounded, t.defaultBrowser, fg, dark,
             colors: GlassPalette.blue,
             trailing: _value('', dark, chevron: true),
@@ -174,6 +181,11 @@ class _SettingsPageState extends State<SettingsPage>
             GlassPalette.teal,
             hint: t.dohHint),
         _divider(dark),
+        _row(Icons.router_rounded, t.dnsProvider, fg, dark,
+            colors: GlassPalette.cyan,
+            trailing: _value(s.dohName, dark, chevron: true),
+            onTap: _pickDoh),
+        _divider(dark),
         _switchRow(Icons.fingerprint_rounded, t.antiFingerprint, fg, dark,
             s.antiFingerprint, s.setAntiFingerprint, GlassPalette.violet,
             hint: t.antiFingerprintHint),
@@ -199,6 +211,18 @@ class _SettingsPageState extends State<SettingsPage>
             style: TextStyle(
                 color: Skin.secondary(dark), fontSize: 12.5, height: 1.5)),
       ),
+      const SizedBox(height: 16),
+      _group(t.passwords, dark, [
+        _row(Icons.key_rounded, t.savedPasswords, fg, dark,
+            colors: GlassPalette.amber,
+            trailing: _value('', dark, chevron: true),
+            onTap: () =>
+                pushPage<void>(context, (_) => PasswordsPage(settings: s))),
+        _divider(dark),
+        _switchRow(Icons.password_rounded, t.offerSavePasswords, fg, dark,
+            s.savePasswords, s.setSavePasswords, GlassPalette.orange,
+            hint: t.offerSavePasswordsHint),
+      ]),
       const SizedBox(height: 16),
       _group(t.websites, dark, [
         _switchRow(Icons.dark_mode_rounded, t.webDark, fg, dark, s.webDark,
@@ -286,8 +310,61 @@ class _SettingsPageState extends State<SettingsPage>
             label: l['native'] ?? '',
             trailing: l['english'],
             checked: s.language == l['code'],
-            onTap: () => s.setLanguage(l['code'] ?? 'fa')),
+            onTap: () => s.setLanguage(l['code'] ?? 'en')),
     ]);
+  }
+
+  void _pickLaunch() {
+    final t = s.t;
+    showGlassMenu(context, s, items: [
+      GlassMenuItem(
+          icon: Icons.tab_rounded,
+          label: t.launchLastTab,
+          checked: s.onLaunch != 'home',
+          onTap: () => s.setOnLaunch('last')),
+      GlassMenuItem(
+          icon: Icons.home_rounded,
+          label: t.launchHome,
+          checked: s.onLaunch == 'home',
+          onTap: () => s.setOnLaunch('home')),
+    ]);
+  }
+
+  void _pickDoh() {
+    final t = s.t;
+    showGlassMenu(context, s, items: [
+      for (final p in DohProvider.all)
+        GlassMenuItem(
+            label: p.name,
+            checked: s.dohProvider == p.id,
+            onTap: () => s.setDohProvider(p.id)),
+      GlassMenuItem(
+          label: t.custom,
+          dividerBefore: true,
+          checked: s.dohProvider == 'custom',
+          trailing: s.dohProvider == 'custom' ? s.dohName : null,
+          onTap: _customDoh),
+    ]);
+  }
+
+  Future<void> _customDoh() async {
+    final t = s.t;
+    final v = await showGlassPrompt(context, s,
+        title: t.customDohTitle,
+        body: t.customDohHint,
+        fields: [
+          PromptField('https://example.com/dns-query',
+              initial: s.dohCustom, keyboard: TextInputType.url)
+        ],
+        confirmLabel: t.save);
+    if (v == null) return;
+    final url = v[0].trim();
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      if (mounted) _toast(context, t.invalidDohUrl);
+      return;
+    }
+    s.setDohProvider('custom', custom: url);
   }
 
   void _pickEngine() {
@@ -315,10 +392,13 @@ class _SettingsPageState extends State<SettingsPage>
     final t = s.t;
     return switch (id) {
       'white' => t.wpWhite,
-      'grey' => t.wpGrey,
       'dark' => t.wpDark,
       'aurora' => t.wpAurora,
       'custom' => t.wpGallery,
+      'img_grey' => t.wpGrey,
+      'img_aurora' => t.wpAurora,
+      'img_liquid' => t.wpLiquid,
+      'grey' => t.wpSoftGrey,
       _ => t.wpIos26,
     };
   }
