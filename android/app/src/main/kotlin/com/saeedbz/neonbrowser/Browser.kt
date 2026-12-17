@@ -67,6 +67,9 @@ object Browser {
         blockedTotal.set(sharedPrefs.getLong("native_blockedTotal", 0L))
         WebView.setWebContentsDebuggingEnabled(BrowserConfig.devTools)
         Thread { TrackerBlocker.load(act) }.start()
+        Doh.init(act)
+        DohProxy.apply()
+        Speed.scheduleSpare(act)
         // A private profile left over from a killed process is wiped.
         if (tabs.values.none { it.incognito }) deleteIncognitoProfile()
         val ch = MethodChannel(messenger, CHANNEL)
@@ -75,6 +78,7 @@ object Browser {
     }
 
     fun detach() {
+        Speed.dropSpare()
         tabs.values.toList().forEach { it.destroy() }
         tabs.clear()
         channel?.setMethodCallHandler(null)
@@ -115,6 +119,7 @@ object Browser {
         }
         val tab = BrowserTab(id, incognito, act, desktop)
         tabs[id] = tab
+        if (!incognito) Speed.scheduleSpare(act)
         if (!url.isNullOrEmpty()) tab.load(url)
         return tab
     }
@@ -290,6 +295,7 @@ object Browser {
                 "applySettings" -> {
                     prefs?.let { BrowserConfig.load(it) }
                     WebView.setWebContentsDebuggingEnabled(BrowserConfig.devTools)
+                    DohProxy.apply()
                     tabs.values.forEach { it.applySettings() }
                     result.success(null)
                 }
@@ -300,6 +306,10 @@ object Browser {
                 }
                 "exitFullscreen" -> result.success(tabs.values.any { it.exitFullscreen() })
                 "blockedTotal" -> result.success(blockedTotal.get())
+                "warm" -> {
+                    Speed.warm(call.argument<String>("url") ?: "", call.argument<Boolean>("prefetch") == true)
+                    result.success(null)
+                }
                 "blocklistSize" -> result.success(TrackerBlocker.size)
                 "privateSupported" -> result.success(privateProfilesSupported)
                 "darkeningSupported" -> result.success(

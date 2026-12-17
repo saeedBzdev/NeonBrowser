@@ -12,6 +12,7 @@ class HomePage extends StatelessWidget {
   final GlobalKey searchKey;
   final double topInset;
   final ValueChanged<String> onOpen;
+  final VoidCallback onPrivacy;
   final VoidCallback onMoved;
   const HomePage(
       {super.key,
@@ -20,6 +21,7 @@ class HomePage extends StatelessWidget {
       required this.searchKey,
       required this.topInset,
       required this.onOpen,
+      required this.onPrivacy,
       required this.onMoved});
 
   static const _maxShortcuts = 16;
@@ -27,7 +29,7 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: settings,
+      listenable: Listenable.merge([settings, browser]),
       builder: (context, _) => _build(context),
     );
   }
@@ -43,6 +45,7 @@ class HomePage extends StatelessWidget {
     final tileW = ((width.clamp(0, 520) - 40 - (cols - 1) * 12) / cols)
         .floorToDouble();
     final list = s.shortcuts;
+    final gap = (mq.size.height * 0.11).clamp(24.0, 120.0);
     return Stack(
       children: [
         NotificationListener<ScrollNotification>(
@@ -53,16 +56,20 @@ class HomePage extends StatelessWidget {
           child: SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
             padding: EdgeInsets.fromLTRB(
-                20,
-                topInset + (mq.size.height * 0.11).clamp(24.0, 120.0),
-                20,
-                mq.padding.bottom + 90),
+                20, topInset + 10, 20, mq.padding.bottom + 90),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // Top-left on purpose (also in RTL layouts).
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: _PrivacyCard(
+                          settings: s, dark: dark, onTap: onPrivacy),
+                    ),
+                    SizedBox(height: (gap - 52).clamp(14.0, 80.0)),
                     _Wordmark(dark: dark, accent: s.accent, private: tab.incognito),
                     if (tab.incognito) ...[
                       const SizedBox(height: 8),
@@ -233,6 +240,70 @@ class HomePage extends StatelessWidget {
       next.add(Shortcut(title, url));
     }
     s.setShortcuts(next);
+  }
+}
+
+/// Compact liquid-glass "Privacy report" card: all-time blocked trackers.
+class _PrivacyCard extends StatelessWidget {
+  final AppSettings settings;
+  final bool dark;
+  final VoidCallback onTap;
+  const _PrivacyCard(
+      {required this.settings, required this.dark, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = settings.t;
+    final count = t.trackersBlockedCount(browser.totalBlocked);
+    return Pressable(
+      onTap: onTap,
+      semanticLabel: '${t.privacyReport}: $count',
+      child: GlassChrome(
+        dark: dark,
+        intensity: settings.glass,
+        radius: 18,
+
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(8, 7, 14, 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GlassIcon(
+                  icon: Icons.shield_rounded,
+                  colors: GlassPalette.indigo,
+                  size: 32),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * 0.55),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t.privacyReport,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: Skin.secondary(dark),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.2)),
+                    Text(count,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: Skin.fg(dark),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            height: 1.25)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

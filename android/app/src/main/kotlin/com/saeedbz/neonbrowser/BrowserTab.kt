@@ -67,7 +67,8 @@ class BrowserTab(
 
     init {
         val theme = if (BrowserConfig.webDark) R.style.WebDark else R.style.WebLight
-        webView = WebView(ContextThemeWrapper(activity, theme))
+        webView = (if (incognito) null else Speed.takeSpare(activity, BrowserConfig.webDark))
+            ?: WebView(ContextThemeWrapper(activity, theme))
         density = activity.resources.displayMetrics.density
         if (incognito && Browser.privateProfilesSupported) {
             // Must happen before anything else touches this WebView.
@@ -99,7 +100,7 @@ class BrowserTab(
         s.allowContentAccess = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         s.setGeolocationEnabled(false)
-        if (incognito) s.cacheMode = WebSettings.LOAD_NO_CACHE
+        s.cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         applyUserAgent()
         applyDarkening()
         try {
@@ -281,6 +282,14 @@ class BrowserTab(
     // ---- Commands ----
 
     fun load(raw: String) {
+        if (!incognito) {
+            // Offline: show cached copies instead of an error page.
+            webView.settings.cacheMode = if (Speed.online(activity)) {
+                WebSettings.LOAD_DEFAULT
+            } else {
+                WebSettings.LOAD_CACHE_ELSE_NETWORK
+            }
+        }
         val uri = Uri.parse(raw)
         if (uri.scheme == "http" && shouldUpgrade(uri)) {
             pendingHttpFallback = raw
@@ -501,7 +510,16 @@ class BrowserTab(
                 scheduleBlockedEmit()
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
-            if (BrowserConfig.doh) {
+            if (!request.isForMainFrame && BrowserConfig.speedMode &&
+                !BrowserConfig.allowlist.contains(pageHost) &&
+                !TrackerBlocker.sameSite(host, pageHost) &&
+                Speed.isHeavy(host, request.url.toString(), pageHost)
+            ) {
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            }
+            // DoH normally runs through DohProxy (Chromium keeps its own
+            // stack); the interceptor is only the fallback for old WebViews.
+            if (BrowserConfig.doh && !DohProxy.active) {
                 return Doh.fetch(request, cookieManager)
             }
             return null

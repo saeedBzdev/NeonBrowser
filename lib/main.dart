@@ -194,6 +194,7 @@ class AppSettings extends ChangeNotifier {
   String dohProvider = 'quad9';
   String dohCustom = '';
   bool savePasswords = true;
+  bool speedMode = true;
 
   // --- Start-up & home page ---
   String onLaunch = 'last'; // last | home
@@ -273,6 +274,7 @@ class AppSettings extends ChangeNotifier {
     dohProvider = (m['dohProvider'] as String?) ?? dohProvider;
     dohCustom = (m['dohCustom'] as String?) ?? dohCustom;
     savePasswords = (m['savePasswords'] as bool?) ?? savePasswords;
+    speedMode = (m['speedMode'] as bool?) ?? speedMode;
     onLaunch = (m['onLaunch'] as String?) ?? onLaunch;
     final rawShortcuts = m['shortcuts'];
     if (rawShortcuts is String && rawShortcuts.isNotEmpty) {
@@ -356,6 +358,8 @@ class AppSettings extends ChangeNotifier {
       : (DohProvider.byId(dohProvider)?.name ?? 'Quad9');
   void setSavePasswords(bool v) =>
       _set('savePasswords', v, () => savePasswords = v, native: true);
+  void setSpeedMode(bool v) =>
+      _set('speedMode', v, () => speedMode = v, native: true);
   void setOnLaunch(String v) => _set('onLaunch', v, () => onLaunch = v);
   void setShortcuts(List<Shortcut> list) => _set(
       'shortcuts',

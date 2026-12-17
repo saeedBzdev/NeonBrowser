@@ -1,8 +1,11 @@
 package com.saeedbz.neonbrowser
 
+import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import okhttp3.Cache
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,19 +13,24 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.dnsoverhttps.DnsOverHttps
+import java.io.File
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * DNS over HTTPS (chosen provider, Quad9 by default) for requests the WebView lets us intercept.
+ * DNS over HTTPS (chosen provider, Quad9 by default).
  *
- * Android WebView has no API to change its resolver, so when DoH is on,
- * every intercepted GET request (pages and sub-resources) is fetched here
- * with OkHttp, whose DNS goes to https://dns.quad9.net/dns-query. Cookies
- * are bridged both ways with the tab's CookieManager. Requests WebView
- * does not hand to shouldInterceptRequest (POST bodies, redirects, range
- * requests for media, WebSockets, service workers) still use the system
- * resolver — that is why the feature is "partial".
+ * Main path (WebView with PROXY_OVERRIDE, i.e. almost every device): the
+ * WebView is routed through [DohProxy], a tiny in-app proxy on 127.0.0.1
+ * that only resolves host names here and tunnels the bytes (CONNECT), so
+ * TLS, HTTP/2, the HTTP cache and cookies stay inside Chromium and every
+ * request (POST, redirects, media, WebSockets, service workers) gets DoH.
+ *
+ * Fallback (old WebView without proxy override): main-frame GETs only are
+ * fetched with one shared OkHttp client (disk cache, HTTP/2, connection
+ * pool, cached DoH answers); everything else loads normally.
  */
 object Doh {
     class Provider(val id: String, val url: String, val bootstrap: List<String>)
@@ -53,15 +61,75 @@ object Doh {
     private val droppedResponseHeaders =
         setOf("content-encoding", "content-length", "transfer-encoding", "set-cookie")
 
+    @Volatile private var cacheDir: File? = null
+
+    fun init(context: Context) {
+        if (cacheDir == null) cacheDir = File(context.applicationContext.cacheDir, "doh_http")
+    }
+
     private val bootstrapClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .build()
     }
 
-    @Volatile private var cachedUrl = ""
-    @Volatile private var cachedClient: OkHttpClient? = null
+    // ---- Resolver with a small answer cache ----
+
+    private class Answer(val ips: List<InetAddress>, val expires: Long)
+
+    private val answers = ConcurrentHashMap<String, Answer>()
+    private const val TTL_MS = 5 * 60_000L
+    @Volatile private var dnsUrl = ""
+    @Volatile private var dnsClient: DnsOverHttps? = null
+
+    private fun dohDns(): DnsOverHttps {
+        val p = current()
+        dnsClient?.let { if (dnsUrl == p.url) return it }
+        val d = DnsOverHttps.Builder()
+            .client(bootstrapClient)
+            .url(p.url.toHttpUrl())
+            .apply {
+                if (p.bootstrap.isNotEmpty()) {
+                    bootstrapDnsHosts(p.bootstrap.map { InetAddress.getByName(it) })
+                }
+            }
+            .build()
+        answers.clear()
+        dnsClient = d
+        dnsUrl = p.url
+        return d
+    }
+
+    /** Called when the provider changes. */
+    fun clearCache() = answers.clear()
+
+    /**
+     * DoH lookup (IPv4 first), cached for a few minutes. Falls back to the
+     * system resolver when the DoH server cannot be reached, like the old
+     * interceptor did, so a blocked resolver never breaks browsing.
+     */
+    fun lookup(host: String): List<InetAddress> {
+        val h = host.trim().trimEnd('.').lowercase()
+        val now = System.currentTimeMillis()
+        answers[h]?.let { if (it.expires > now && it.ips.isNotEmpty()) return it.ips }
+        val ips = try {
+            dohDns().lookup(h)
+        } catch (e: Exception) {
+            emptyList()
+        }.ifEmpty {
+            return Dns.SYSTEM.lookup(h)
+        }.sortedBy { if (it is Inet4Address) 0 else 1 }
+        if (answers.size > 512) answers.clear()
+        answers[h] = Answer(ips, now + TTL_MS)
+        return ips
+    }
+
+    private val cachedDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> = Doh.lookup(hostname)
+    }
+
 
     /** Plain client whose DNS resolves the DoH host itself from its bootstrap IPs. */
     private fun resolverClient(p: Provider): OkHttpClient {
@@ -76,30 +144,17 @@ object Doh {
             .build()
     }
 
-    private val client: OkHttpClient
-        get() {
-            val p = current()
-            cachedClient?.let { if (cachedUrl == p.url) return it }
-            val dns = DnsOverHttps.Builder()
-                .client(bootstrapClient)
-                .url(p.url.toHttpUrl())
-                .apply {
-                    if (p.bootstrap.isNotEmpty()) {
-                        bootstrapDnsHosts(p.bootstrap.map { InetAddress.getByName(it) })
-                    }
-                }
-                .build()
-            val c = bootstrapClient.newBuilder()
-                .dns(dns)
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .build()
-            cachedClient = c
-            cachedUrl = p.url
-            return c
-        }
+    /** One shared client for the fallback interceptor. */
+    private val client: OkHttpClient by lazy {
+        bootstrapClient.newBuilder()
+            .dns(cachedDns)
+            .apply { cacheDir?.let { cache(Cache(it, 32L * 1024 * 1024)) } }
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 
     /**
      * Raw DNS message over DoH (RFC 8484 POST) for the App Tracking
@@ -121,8 +176,13 @@ object Doh {
         }
     }
 
-    /** null = let the WebView load it itself. */
+    /**
+     * Fallback for WebViews without proxy override: main-frame GETs only
+     * (sub-resources keep Chromium's own cache / HTTP2 / QUIC).
+     * null = let the WebView load it itself.
+     */
     fun fetch(request: WebResourceRequest, cookies: CookieManager?): WebResourceResponse? {
+        if (!request.isForMainFrame) return null
         if (!request.method.equals("GET", ignoreCase = true)) return null
         val url = request.url.toString()
         if (!url.startsWith("https://") && !url.startsWith("http://")) return null

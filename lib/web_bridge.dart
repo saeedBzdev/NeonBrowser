@@ -61,6 +61,9 @@ class WebBridge {
       _call<Object?>('share', {'url': url, 'title': title});
   static Future<void> download(int id, String url) =>
       _call<Object?>('download', {'id': id, 'url': url});
+  /// Warm DNS / preconnect (and optionally prefetch) a likely next page.
+  static Future<void> warm(String url, {bool prefetch = false}) =>
+      _call<Object?>('warm', {'url': url, 'prefetch': prefetch});
   static Future<void> applySettings() => _call<Object?>('applySettings');
   static Future<void> clearAll() => _call<Object?>('clearAll');
   static Future<bool> exitFullscreen() async =>

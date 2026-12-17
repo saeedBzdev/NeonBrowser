@@ -55,6 +55,24 @@ class Strings {
         RegExp(r'[0-9]'), (m) => digits[int.parse(m.group(0)!)]);
   }
 
+  /// [n] with thousands separators ("1,284" / "۱٬۲۸۴").
+  String nGroup(int value) {
+    final raw = value.abs().toString();
+    final sep = switch (code) {
+      'fa' || 'ar' => '٬',
+      'de' || 'es' || 'pt' || 'tr' => '.',
+      'fr' || 'ru' => '\u202F',
+      _ => ',',
+    };
+    final b = StringBuffer(value < 0 ? '-' : '');
+    for (var i = 0; i < raw.length; i++) {
+      if (i > 0 && (raw.length - i) % 3 == 0) b.write(sep);
+      b.write(raw[i]);
+    }
+    return n(0) == '0' ? b.toString() : b.toString().replaceAllMapped(
+        RegExp(r'[0-9]'), (m) => n(int.parse(m.group(0)!)));
+  }
+
   String get appName => _p('NeonBrowser', 'نئون براوزر');
   String get tagline => _p('Private by design', 'حریم خصوصی، از پایه');
 
@@ -139,6 +157,8 @@ class Strings {
       'Turned off for this site. Trackers and ads here are allowed.',
       'برای این سایت خاموش است؛ ردیاب‌ها و تبلیغات اینجا مجازند.');
   String get httpsUpgraded => _p('HTTPS by default', 'HTTPS پیش‌فرض');
+  String trackersBlockedCount(int count) => _f(
+      '{n} trackers blocked', '{n} ردیاب مسدود شد', {'n': nGroup(count)});
   String get privacyReport => _p('Privacy report', 'گزارش حریم خصوصی');
   String get allTime => _p('since you started', 'از ابتدا تاکنون');
   String get noTelemetry => _p('No telemetry', 'بدون تله‌متری');
@@ -246,8 +266,12 @@ class Strings {
       'پیوندهای http:// را به https:// ارتقا می‌دهد و پیش از باز کردن صفحه ناامن می‌پرسد.');
   String get doh => _p('DNS over HTTPS', 'DNS روی HTTPS');
   String get dohHint => _p(
-      'Looks sites up through the encrypted resolver chosen below. Partial: requests Android WebView does not let apps intercept (form posts, redirects, media streams) still use the system DNS.',
-      'نام سایت‌ها از طریق سرور رمزنگاری‌شده‌ای که پایین انتخاب می‌کنی پیدا می‌شوند. جزئی: درخواست‌هایی که WebView اندروید اجازه رهگیری‌شان را نمی‌دهد (ارسال فرم، ریدایرکت، پخش رسانه) همچنان از DNS سیستم استفاده می‌کنند.');
+      'Looks every site up through the encrypted resolver chosen below, while pages still load through the fast built-in engine (cache, HTTP/2).',
+      'نام همه سایت‌ها از طریق سرور رمزنگاری‌شده‌ای که پایین انتخاب می‌کنی پیدا می‌شود و صفحه‌ها همچنان با موتور سریع داخلی (کش، HTTP/2) باز می‌شوند.');
+  String get speedMode => _p('Speed mode', 'حالت سرعت');
+  String get speedModeHint => _p(
+      'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.',
+      'فونت‌های وب سنگین و ابزارک‌های شبکه‌های اجتماعی سایت‌های دیگر را رد می‌کند و اتصال به صفحه‌ای که تایپ می‌کنی را از قبل آماده می‌کند.');
   String get dnsProvider => _p('DNS provider', 'ارائه‌دهنده DNS');
   String get custom => _p('Custom…', 'سفارشی…');
   String get customDohTitle => _p('Custom DoH server', 'سرور DoH سفارشی');

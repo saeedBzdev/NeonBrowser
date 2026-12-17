@@ -22,6 +22,7 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   final _address = TextEditingController();
   final _addressFocus = FocusNode();
+  Timer? _warmTimer;
   final _find = TextEditingController();
   final _findFocus = FocusNode();
   final _menuKey = GlobalKey();
@@ -71,6 +72,7 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   @override
   void dispose() {
+    _warmTimer?.cancel();
     _events?.cancel();
     browser.removeListener(_onBrowser);
     _addressFocus.removeListener(_onFocus);
@@ -604,6 +606,94 @@ class _BrowserScreenState extends State<BrowserScreen>
     ]);
   }
 
+  /// Privacy report (home page card): all-time blocked trackers.
+  void _privacySheet() {
+    showGlassSheet<void>(context, builder: (ctx, dark) {
+      return ListenableBuilder(
+        listenable: Listenable.merge([s, browser]),
+        builder: (ctx, _) {
+          final t = s.t;
+          final fg = Skin.fg(dark);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 5,
+                    decoration: BoxDecoration(
+                        color: Skin.secondary(dark).withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(3)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    GlassIcon(
+                        icon: Icons.shield_rounded,
+                        colors: GlassPalette.indigo,
+                        size: 42),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(t.privacyReport,
+                              style: TextStyle(
+                                  color: fg,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800)),
+                          Text(t.trackersBlockedCount(browser.totalBlocked),
+                              style: const TextStyle(
+                                  color: Color(0xFF30D158),
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Glass(
+                  dark: dark,
+                  radius: 20,
+                  padding: const EdgeInsetsDirectional.only(start: 14, end: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(t.blockTrackers,
+                            style: TextStyle(
+                                color: fg,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      Switch(
+                        value: s.blockTrackers,
+                        activeThumbColor: Colors.white,
+                        activeTrackColor: s.accent,
+                        onChanged: s.setBlockTrackers,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text('${t.allTime} · ${t.noTelemetry}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Skin.secondary(dark),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600)),
+              ],
+            ),
+          );
+        },
+      );
+    });
+  }
+
   void _siteSheet() {
     final tab = _tab;
     if (tab == null || tab.isBlank) return;
@@ -779,6 +869,7 @@ class _BrowserScreenState extends State<BrowserScreen>
                 searchKey: _homeSearchKey,
                 topInset: top + _barFull,
                 onOpen: _navigate,
+                onPrivacy: _privacySheet,
                 onMoved: () {
                   if (mounted) setState(() {});
                 })
@@ -1096,7 +1187,10 @@ class _BrowserScreenState extends State<BrowserScreen>
         isDense: true,
         contentPadding: EdgeInsets.zero,
       ),
-      onChanged: (_) => setState(() {}),
+      onChanged: (_) {
+        setState(() {});
+        _scheduleWarm();
+      },
       onSubmitted: _submit,
     );
 
@@ -1302,6 +1396,39 @@ class _BrowserScreenState extends State<BrowserScreen>
         ],
       ),
     );
+  }
+
+  /// Speed: while typing, warm DNS / preconnect the top local suggestion
+  /// (and prefetch it when the typed text is the start of its host).
+  /// Never in private tabs.
+  void _scheduleWarm() {
+    _warmTimer?.cancel();
+    final tab = _tab;
+    if (!s.speedMode || tab == null || tab.incognito) return;
+    final q = _address.text.trim().toLowerCase();
+    if (q.length < 2) return;
+    _warmTimer = Timer(const Duration(milliseconds: 280), () {
+      PageEntry? top;
+      for (final e in [...browser.bookmarks, ...browser.history]) {
+        if (e.url.toLowerCase().contains(q) ||
+            e.title.toLowerCase().contains(q)) {
+          top = e;
+          break;
+        }
+      }
+      if (top == null) {
+        final url = resolveInput(q, s.engine);
+        if (url.startsWith('https://') && !url.contains(' ') &&
+            q.contains('.')) {
+          WebBridge.warm(url);
+        }
+        return;
+      }
+      final host = displayHost(top.url).toLowerCase();
+      final strong = q.length >= 3 &&
+          (host.startsWith(q) || host.startsWith('www.$q'));
+      WebBridge.warm(top.url, prefetch: strong);
+    });
   }
 
   /// Local suggestions (history + bookmarks), never sent anywhere.

@@ -101,10 +101,11 @@ class _SettingsPageState extends State<SettingsPage>
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            GlassIcon(
-                icon: Icons.public_rounded,
-                colors: [s.accent, const Color(0xFFBF5AF2)],
-                size: 52),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(13),
+              child: Image.asset('assets/brand/app_icon.png',
+                  width: 52, height: 52, filterQuality: FilterQuality.medium),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -185,6 +186,10 @@ class _SettingsPageState extends State<SettingsPage>
             colors: GlassPalette.cyan,
             trailing: _value(s.dohName, dark, chevron: true),
             onTap: _pickDoh),
+        _divider(dark),
+        _switchRow(Icons.bolt_rounded, t.speedMode, fg, dark, s.speedMode,
+            s.setSpeedMode, GlassPalette.amber,
+            hint: t.speedModeHint),
         _divider(dark),
         _switchRow(Icons.fingerprint_rounded, t.antiFingerprint, fg, dark,
             s.antiFingerprint, s.setAntiFingerprint, GlassPalette.violet,

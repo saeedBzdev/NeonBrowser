@@ -4,6 +4,8 @@
 
 **English** · [فارسی](#فارسی)
 
+**Version 1.0.0** (build 3)
+
 A private Android browser on the **Chromium engine** (Android System WebView), dressed in the same iOS 26 **liquid glass** design as Neon Message and Neon Dialer. Flutter UI + Kotlin native core.
 
 ## Features
@@ -11,7 +13,7 @@ A private Android browser on the **Chromium engine** (Android System WebView), d
 ### Browsing
 - **Glass top bar**: `[home] [address pill] [tabs] [⋯]`. The pill itself shows page loading: a soft translucent green fill grows from start to end (RTL aware) and fades out when the page is done.
 - **Collapses on scroll** like Safari on iOS 26: scroll down and the bar shrinks to a small pill with just the domain; scroll up or tap it and it springs back. The page slides under it (no WebView resize per frame).
-- **Home page**: a large “Neon Browser” wordmark (Outfit, OFL), the search box and shortcut tiles (Google, YouTube, Wikipedia, GitHub, X, Instagram, Reddit, ChatGPT — add, edit, remove). Tapping the search box springs it up into the top bar and opens the keyboard. Background picker: three bundled wallpapers (soft grey — the default —, aurora, liquid dark) or a photo from the gallery. The Home button shows it over the current page; Back returns to the page.
+- **Home page**: a compact glass **Privacy report** card in the top-left corner (all-time trackers blocked, tap for details), a large “Neon Browser” wordmark (Outfit, OFL), the search box and shortcut tiles (Google, YouTube, Wikipedia, GitHub, X, Instagram, Reddit, ChatGPT — add, edit, remove). Tapping the search box springs it up into the top bar and opens the keyboard. Background picker: three bundled wallpapers (soft grey — the default —, aurora, liquid dark) or a photo from the gallery. The Home button shows it over the current page; Back returns to the page.
 - **Overflow menu** with a Chrome-style row of round glass buttons: Back, Forward (greyed out when not possible), Bookmark star (filled when bookmarked), Downloads, Reload/Stop.
 - Setting **On app launch**: show the last tab or the home page. Open tabs (URL + title) are restored across restarts; private tabs never are.
 - Address bar takes a URL or a search; search engine: **DuckDuckGo** (default), Google, Brave Search, Startpage. Local suggestions from history and bookmarks (nothing is sent while typing). Lock icon, reload / stop.
@@ -28,7 +30,8 @@ A private Android browser on the **Chromium engine** (Android System WebView), d
 - **HTTPS by default**: http:// is upgraded to https://; if the site has no HTTPS you are asked before the insecure page loads. Certificate errors are never bypassed. Mixed content is blocked.
 - **Tracker & ad blocking before load**: ~98,000 domains from EasyList + EasyPrivacy, blocked in `shouldInterceptRequest` before the request leaves the phone. Per-site on/off switch, per-page and total counters.
 - **One-tap Fire button**: closes every tab and wipes cookies, cache, history, site storage (WebStorage), form data, permissions and the private profile. Bookmarks stay.
-- **DNS over HTTPS** – *partial*: choose Quad9 (default), Cloudflare, Google, AdGuard, NextDNS, Mullvad, Shecan, Electro, 403.online, Begzar or your own DoH URL. Intercepted GET requests are fetched with OkHttp through it; requests WebView doesn't let apps intercept (POST, redirects, media range requests, WebSockets) still use the system resolver.
+- **Speed mode** (on by default): skips heavy third-party web fonts (icon fonts excepted) and social widgets, warms DNS and preconnects to the top suggestion while you type (prefetches it via androidx.webkit when the WebView supports it), keeps a pre-warmed WebView ready for the next tab, and serves cached pages when offline.
+- **DNS over HTTPS** for every request: choose Quad9 (default), Cloudflare, Google, AdGuard, NextDNS, Mullvad, Shecan, Electro, 403.online, Begzar or your own DoH URL. The WebView is routed (androidx.webkit `ProxyController`) through a tiny in-app proxy on 127.0.0.1 that only resolves host names over DoH (cached for 5 minutes) and tunnels the encrypted bytes with `CONNECT`, so TLS, HTTP/2, the HTTP cache and cookies stay inside Chromium — no slowdown, and POST, redirects, media and WebSockets are covered too. On old WebViews without proxy override it falls back to fetching main-frame GETs with one shared OkHttp client (disk cache, HTTP/2, connection pool). Off by default.
 - **Anti-fingerprinting** – *partial*: generic user agent, fixed `hardwareConcurrency`/`deviceMemory`/languages, empty plugins, noise on canvas reads, generic WebGL vendor/renderer, WebRTC removed. Injected at document start in every frame.
 - Third-party cookies blocked (toggle), JavaScript toggle, camera/mic/location never granted to sites.
 - **App Tracking Protection (beta)**: a local DNS-only VPN (`VpnService`) that blocks tracker domains in all your other apps (answers them with 0.0.0.0 / ::) and forwards everything else over DNS-over-HTTPS to the chosen provider (plain UDP to Quad9 as a fallback). Apps with their own DoH/DoT and Private DNS in strict mode bypass it.
@@ -69,6 +72,7 @@ Tracker list: [EasyList / EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.
 - **نوار شیشه‌ای بالا**: خانه، نوار آدرس، زبانه‌ها و منو. خود نوار آدرس پیشرفت بارگذاری را با یک پرشدگی سبز ملایم نشان می‌دهد.
 - **جمع‌شدن هنگام اسکرول**: با اسکرول به پایین، نوار به یک قرص کوچک با نام دامنه تبدیل می‌شود؛ با اسکرول به بالا یا لمس باز می‌شود.
 - **صفحه خانه جدید**: نوشته بزرگ «Neon Browser»، نوار جستجو (با لمس، با انیمیشن فنری به نوار بالا می‌رود) و میان‌برهای سایت‌های محبوب؛ انتخاب پس‌زمینه (سه تصویر آماده یا عکس گالری).
+- **کارت گزارش حریم خصوصی** در گوشه بالا چپ صفحه خانه: تعداد کل ردیاب‌های مسدودشده با ارقام فارسی؛ با لمس، جزئیات باز می‌شود.
 - منوی «⋯» با ردیف دکمه‌های گرد شیشه‌ای: عقب، جلو، ستاره نشانک، دانلودها، بارگذاری دوباره.
 - تنظیم «هنگام باز شدن برنامه»: آخرین زبانه یا صفحه خانه.
 - **دانلود با توقف موقت / ادامه / لغو** (دانلودکننده اختصاصی با درخواست Range و اعلان پیشرفت).
@@ -84,7 +88,8 @@ Tracker list: [EasyList / EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.
 - **HTTPS به‌صورت پیش‌فرض**: http:// به https:// ارتقا می‌یابد و اگر سایت HTTPS نداشت، پیش از باز کردن صفحه ناامن پرسیده می‌شود. خطای گواهی هرگز نادیده گرفته نمی‌شود.
 - **مسدودسازی ردیاب‌ها و تبلیغات پیش از بارگذاری**: حدود ۹۸ هزار دامنه از EasyList و EasyPrivacy، با کلید روشن/خاموش برای هر سایت و شمارنده.
 - **دکمه آتش (پاک‌کردن یک‌لمسی)**: همه زبانه‌ها، کوکی‌ها، کش، تاریخچه، داده‌های ذخیره‌شده سایت‌ها و پروفایل خصوصی پاک می‌شوند. نشانک‌ها می‌مانند.
-- **DNS روی HTTPS** با انتخاب ارائه‌دهنده (Quad9، Cloudflare، Google، AdGuard، NextDNS، Mullvad، شکن، الکترو، ۴۰۳، بگذر یا آدرس دلخواه) — جزئی: درخواست‌های GET قابل رهگیری از طریق Quad9 رمزنگاری می‌شوند؛ درخواست‌هایی که WebView اجازه رهگیری‌شان را نمی‌دهد از DNS سیستم استفاده می‌کنند.
+- **DNS روی HTTPS برای همه درخواست‌ها** با انتخاب ارائه‌دهنده (Quad9، Cloudflare، Google، AdGuard، NextDNS، Mullvad، شکن، الکترو، ۴۰۳، بگذر یا آدرس دلخواه). WebView از طریق یک پروکسی کوچک داخل برنامه (127.0.0.1) کار می‌کند که فقط نام‌ها را با DoH پیدا می‌کند و بایت‌های رمزنگاری‌شده را تونل می‌کند؛ کش، HTTP/2 و کوکی‌ها در خود Chromium می‌مانند و مرور کند نمی‌شود. پیش‌فرض خاموش.
+- **حالت سرعت** (پیش‌فرض روشن): فونت‌های وب سنگین و ابزارک‌های شبکه‌های اجتماعی سایت‌های دیگر رد می‌شوند، اتصال به پیشنهاد اول هنگام تایپ از قبل آماده می‌شود و یک WebView آماده برای زبانه بعدی نگه داشته می‌شود.
 - **ضد انگشت‌نگاری** — جزئی: شناسه مرورگر عمومی، مشخصات سخت‌افزار ثابت، نویز روی canvas، WebGL عمومی و حذف WebRTC.
 - مسدودسازی کوکی شخص ثالث، کلید جاوااسکریپت؛ دوربین، میکروفون و موقعیت به سایت‌ها داده نمی‌شود.
 - **محافظت از ردیابی برنامه‌ها (آزمایشی)**: VPN محلی که فقط DNS را می‌بیند و دامنه‌های ردیاب را در بقیه برنامه‌ها مسدود می‌کند.

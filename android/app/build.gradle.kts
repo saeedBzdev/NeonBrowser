@@ -44,7 +44,9 @@ dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
     // NotificationCompat / ServiceCompat / FileProvider for the downloader.
     implementation("androidx.core:core-ktx:1.13.1")
-    // DNS over HTTPS (Quad9) for intercepted GET requests.
+    // @OptIn for the experimental androidx.webkit preconnect / prefetch APIs.
+    implementation("androidx.annotation:annotation-experimental:1.4.1")
+    // DNS over HTTPS resolver for the in-app DoH proxy (DohProxy.kt).
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
 }

@@ -22,6 +22,8 @@ object BrowserConfig {
     @Volatile var blockThirdPartyCookies = true
     @Volatile var javascript = true
     @Volatile var passwords = true
+    /** Skip third-party web fonts / social widgets, warm connections. */
+    @Volatile var speedMode = true
     /** DoH provider id (see Doh.PROVIDERS) and the user's own URL for "custom". */
     @Volatile var dohProvider = "quad9"
     @Volatile var dohCustom = ""
@@ -38,6 +40,7 @@ object BrowserConfig {
         blockThirdPartyCookies = prefs.getBoolean("blockThirdPartyCookies", true)
         javascript = prefs.getBoolean("javascript", true)
         passwords = prefs.getBoolean("savePasswords", true)
+        speedMode = prefs.getBoolean("speedMode", true)
         dohProvider = prefs.getString("dohProvider", "quad9") ?: "quad9"
         dohCustom = prefs.getString("dohCustom", "") ?: ""
         allowlist = parseList(prefs.getString("siteAllowlist", null))
