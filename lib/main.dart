@@ -190,6 +190,8 @@ class AppSettings extends ChangeNotifier {
   bool blockThirdPartyCookies = true;
   bool javascript = true;
   Set<String> siteAllowlist = {};
+  /// Per-site "page below bar" choice (host -> on/off). Missing = auto.
+  Map<String, bool> pageBelowSites = {};
   bool appTrackingProtection = false;
   String dohProvider = 'quad9';
   String dohCustom = '';
@@ -269,6 +271,7 @@ class AppSettings extends ChangeNotifier {
         (m['blockThirdPartyCookies'] as bool?) ?? blockThirdPartyCookies;
     javascript = (m['javascript'] as bool?) ?? javascript;
     siteAllowlist = decodeStringList(m['siteAllowlist']).toSet();
+    pageBelowSites = _decodeBoolMap(m['pageBelowSites']);
     appTrackingProtection =
         (m['appTrackingProtection'] as bool?) ?? appTrackingProtection;
     dohProvider = (m['dohProvider'] as String?) ?? dohProvider;
@@ -366,6 +369,15 @@ class AppSettings extends ChangeNotifier {
       jsonEncode([for (final e in list) e.toJson()]),
       () => shortcuts = List.of(list));
 
+  /// User's choice for [host], or null to follow auto detection.
+  bool? pageBelowFor(String host) => pageBelowSites[host];
+
+  void setPageBelow(String host, bool on) {
+    if (host.isEmpty) return;
+    final next = {...pageBelowSites, host: on};
+    _set('pageBelowSites', jsonEncode(next), () => pageBelowSites = next);
+  }
+
   bool isProtected(String host) => !siteAllowlist.contains(host);
 
   void setSiteProtected(String host, bool protect) {
@@ -375,6 +387,21 @@ class AppSettings extends ChangeNotifier {
     _set('siteAllowlist', jsonEncode(next.toList()), () => siteAllowlist = next,
         native: true);
   }
+}
+
+Map<String, bool> _decodeBoolMap(Object? raw) {
+  if (raw is String && raw.isNotEmpty) {
+    try {
+      final m = jsonDecode(raw) as Map;
+      return {
+        for (final e in m.entries)
+          if (e.value is bool) '${e.key}': e.value as bool
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+  return {};
 }
 
 List<String> decodeStringList(Object? raw) {
@@ -403,6 +430,8 @@ class BrowserTab {
   bool canForward = false;
   int blocked = 0;
   bool desktop = false;
+  /// The loaded page does not scroll (auto "page below bar").
+  bool fits = false;
   /// Showing the home page over a live page (Home button); [url] keeps
   /// the page underneath so Back returns to it.
   bool home = false;
@@ -680,7 +709,9 @@ class BrowserStore extends ChangeNotifier {
     switch (type) {
       case 'started':
         if (tab == null) return;
+        final oldHost = tab.host;
         applyState();
+        if (tab.host != oldHost) tab.fits = false;
         tab.loading = true;
         tab.progress = 5;
         notifyListeners();
@@ -695,6 +726,12 @@ class BrowserStore extends ChangeNotifier {
       case 'url':
         if (tab == null) return;
         applyState();
+        notifyListeners();
+      case 'fits':
+        // Sticky per host: once a short page moved below the bar, the
+        // smaller viewport must not flip it back (reset on a new host).
+        if (tab == null || tab.fits || e['fits'] != true) return;
+        tab.fits = true;
         notifyListeners();
       case 'progress':
         if (tab == null) return;

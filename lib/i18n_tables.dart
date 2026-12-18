@@ -4,6 +4,7 @@
 
 const Map<String, Map<String, String>> kTranslations = {
   'ar': {
+    'Page below bar': 'الصفحة أسفل الشريط',
     'Private by design': 'الخصوصية من الأساس',
     'Cancel': 'إلغاء',
     'Confirm': 'تأكيد',
@@ -191,6 +192,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'يتخطّى خطوط الويب الثقيلة وأدوات الشبكات الاجتماعية من مواقع أخرى، ويجهّز الاتصال بالصفحة التي تكتبها مسبقًا.',
   },
   'de': {
+    'Page below bar': 'Seite unter der Leiste',
     'Private by design': 'Privat aus Prinzip',
     'Cancel': 'Abbrechen',
     'Confirm': 'Bestätigen',
@@ -366,6 +368,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'Überspringt schwere Web-Schriften und Social-Media-Widgets von Drittanbietern und baut die Verbindung zur eingetippten Seite schon vorab auf.',
   },
   'es': {
+    'Page below bar': 'Página bajo la barra',
     'Private by design': 'Privado desde el diseño',
     'Cancel': 'Cancelar',
     'Confirm': 'Confirmar',
@@ -551,6 +554,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'Omite fuentes web pesadas y widgets sociales de terceros, y prepara la conexión a la página que estás escribiendo.',
   },
   'fr': {
+    'Page below bar': 'Page sous la barre',
     'Private by design': 'Privé par conception',
     'Cancel': 'Annuler',
     'Confirm': 'Confirmer',
@@ -735,6 +739,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'Ignore les polices web lourdes et les widgets sociaux tiers, et prépare la connexion à la page que vous tapez.',
   },
   'hi': {
+    'Page below bar': 'पेज बार के नीचे',
     'Private by design': 'शुरू से ही निजी',
     'Cancel': 'रद्द करें',
     'Confirm': 'पुष्टि करें',
@@ -922,6 +927,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'भारी थर्ड-पार्टी वेब फ़ॉन्ट और सोशल विजेट छोड़ देता है, और जो पेज आप टाइप कर रहे हैं उससे कनेक्शन पहले से तैयार करता है।',
   },
   'ja': {
+    'Page below bar': 'ページをバーの下に',
     'Private by design': '最初からプライベート',
     'Cancel': 'キャンセル',
     'Confirm': '確認',
@@ -1109,6 +1115,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'サードパーティの重いWebフォントやSNSウィジェットを省き、入力中のページへの接続を事前に準備します。',
   },
   'pt': {
+    'Page below bar': 'Página abaixo da barra',
     'Private by design': 'Privado por padrão',
     'Cancel': 'Cancelar',
     'Confirm': 'Confirmar',
@@ -1292,6 +1299,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'Ignora fontes web pesadas e widgets sociais de terceiros e prepara a conexão com a página que você está digitando.',
   },
   'ru': {
+    'Page below bar': 'Страница под панелью',
     'Private by design': 'Приватность по умолчанию',
     'Cancel': 'Отмена',
     'Confirm': 'Подтвердить',
@@ -1479,6 +1487,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'Пропускает тяжёлые сторонние веб-шрифты и виджеты соцсетей и заранее готовит соединение со страницей, которую вы вводите.',
   },
   'tr': {
+    'Page below bar': 'Sayfayı çubuğun altına al',
     'Private by design': 'Tasarımı gereği gizli',
     'Cancel': 'İptal',
     'Confirm': 'Onayla',
@@ -1662,6 +1671,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Skips heavy third-party web fonts and social widgets, and warms up the connection to the page you are typing.': 'Ağır üçüncü taraf web yazı tiplerini ve sosyal medya araçlarını atlar, yazdığın sayfaya bağlantıyı önceden hazırlar.',
   },
   'zh': {
+    'Page below bar': '页面置于栏下方',
     'Private by design': '生来注重隐私',
     'Cancel': '取消',
     'Confirm': '确认',

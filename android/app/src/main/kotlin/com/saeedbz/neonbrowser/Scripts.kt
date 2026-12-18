@@ -2,6 +2,13 @@ package com.saeedbz.neonbrowser
 
 /** JavaScript injected into pages. */
 object Scripts {
+    /** true when the page has no vertical scroll (document or body). */
+    const val FITS_CHECK = """
+(function(){try{var d=document,e=d.scrollingElement||d.documentElement,b=d.body;
+var h=Math.max(e?e.scrollHeight:0,b?b.scrollHeight:0);
+return !!(e&&h<=window.innerHeight+4);}catch(x){return false;}})()
+"""
+
 
     /**
      * Anti-fingerprinting, injected at document start in every frame when

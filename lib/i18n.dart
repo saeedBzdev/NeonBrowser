@@ -130,6 +130,7 @@ class Strings {
   String get findInPage => _p('Find in page', 'جستجو در صفحه');
   String get readerMode => _p('Reader mode', 'حالت مطالعه');
   String get desktopSite => _p('Desktop site', 'نسخه دسکتاپ');
+  String get pageBelowBar => _p('Page below bar', 'صفحه زیر نوار');
   String get share => _p('Share', 'اشتراک‌گذاری');
   String get settings => _p('Settings', 'تنظیمات');
   String get devToolsConsole => _p('DevTools console', 'کنسول DevTools');

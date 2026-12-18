@@ -131,8 +131,16 @@ class _BrowserScreenState extends State<BrowserScreen>
     _animateDock(1);
   }
 
+  /// The page sits below the bar instead of under it (menu toggle per
+  /// site, or automatically for pages that don't scroll).
+  bool _pageBelow(BrowserTab? tab) {
+    if (tab == null || tab.isBlank || _fullscreen) return false;
+    return s.pageBelowFor(tab.host) ?? tab.fits;
+  }
+
   void _onScroll(double y, double dy) {
     if (_editing || _finding) return;
+    if (_pageBelow(_tab)) return;
     if (y <= 2) {
       _scrollAcc = 0;
       _expand();
@@ -429,6 +437,19 @@ class _BrowserScreenState extends State<BrowserScreen>
           onTap: () {
             browser.toggleBookmark(tab.url, tab.title);
             _toast(context, bookmarked ? t.bookmarkRemoved : t.bookmarkAdded);
+          }),
+      GlassMenuAction(
+          icon: _pageBelow(tab)
+              ? Icons.vertical_align_top_rounded
+              : Icons.vertical_align_bottom_rounded,
+          label: t.pageBelowBar,
+          enabled: page,
+          active: _pageBelow(tab),
+          onTap: () {
+            final on = !_pageBelow(tab);
+            s.setPageBelow(tab.host, on);
+            if (on) _expand();
+            setState(() {});
           }),
       GlassMenuAction(
           icon: Icons.download_rounded,
@@ -893,9 +914,11 @@ class _BrowserScreenState extends State<BrowserScreen>
             child: AnimatedBuilder(
               animation: Listenable.merge([_collapse, _hero]),
               builder: (context, _) {
-                final c = (_editing || _finding || blank)
+                final below = _pageBelow(tab);
+                final c = (_editing || _finding || blank || below)
                     ? 0.0
                     : _collapse.value.clamp(0.0, 1.0);
+                final pageTop = below ? top + _barFull : 0.0;
                 // The page keeps one height and slides under the bar as it
                 // collapses (no WebView resize per frame).
                 // Edge to edge: the page runs under the status bar and the
@@ -914,8 +937,8 @@ class _BrowserScreenState extends State<BrowserScreen>
                       Positioned(
                         left: 0,
                         right: 0,
-                        top: 0,
-                        height: pageH < 0 ? 0 : pageH,
+                        top: pageTop,
+                        height: pageH - pageTop < 0 ? 0 : pageH - pageTop,
                         child: page,
                       ),
                     if (!blank && !_fullscreen)

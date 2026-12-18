@@ -374,6 +374,15 @@ class BrowserTab(
         return true
     }
 
+    /// Tells Flutter whether the page fits without scrolling, so short
+    /// pages (router panels etc.) are shown below the bar, not under it.
+    private fun checkFits(view: WebView) {
+        if (!BrowserConfig.javascript) return
+        view.evaluateJavascript(Scripts.FITS_CHECK) { value ->
+            Browser.emit("fits", id, mapOf("fits" to (value == "true")))
+        }
+    }
+
     private fun onScroll(y: Int, dy: Int) {
         scrollAcc += dy / density
         val now = SystemClock.uptimeMillis()
@@ -458,6 +467,8 @@ class BrowserTab(
                 view.evaluateJavascript(Scripts.PASSWORD_WATCH, null)
             }
             Browser.emit("finished", id, state() + mapOf("url" to (url ?: "")))
+            checkFits(view)
+            view.postDelayed({ checkFits(view) }, 800)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
