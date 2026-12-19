@@ -18,6 +18,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Disable Impeller for the emulator build only
+        run: sed -i 's#</application>#<meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" /></application>#' android/app/src/main/AndroidManifest.xml
       - run: flutter build apk --debug --target-platform android-x64
       - name: Enable KVM
         run: |
@@ -35,7 +37,7 @@ jobs:
           cores: 4
           disk-size: 6000M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           script: bash .github/scripts/shots.sh
       - uses: actions/upload-artifact@v4
         with:
