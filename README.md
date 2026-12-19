@@ -2,6 +2,12 @@
 
 <p align="center"><img src="assets/icon.png" width="128" alt="NeonBrowser icon"></p>
 
+<p align="center">
+  <img src="assets/screenshots/home.jpg" width="30%" alt="Home">
+  <img src="assets/screenshots/menu.jpg" width="30%" alt="Menu">
+  <img src="assets/screenshots/settings.jpg" width="30%" alt="Settings">
+</p>
+
 **English** · [فارسی](#فارسی)
 
 **Version 1.0.0** (build 3)
