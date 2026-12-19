@@ -7,8 +7,10 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell cmd uimode night yes
+(adb logcat -v brief '*:E' > shots/logcat.txt 2>&1 &)
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
-sleep 25
+sleep 30
+adb wait-for-device
 adb exec-out screencap -p > shots/1-home.png
 adb shell am start -a android.intent.action.VIEW -d https://en.wikipedia.org/wiki/Web_browser $PKG
 sleep 25
