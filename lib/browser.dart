@@ -912,7 +912,6 @@ class _BrowserScreenState extends State<BrowserScreen>
   // ---- Build ----
 
   static const _barFull = 58.0; // 6 + 44 + 8
-  static const _barCompact = 40.0; // 4 + 30 + 6
 
   @override
   Widget build(BuildContext context) {

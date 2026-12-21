@@ -22,5 +22,6 @@
 
 ## Phase 6: User Story 5 - CI gate (P1)
 - [x] T011 [US5] `build.yml`: `flutter analyze --no-fatal-infos --no-fatal-warnings` (no `|| true`)
-- [ ] T012 [US5] Run CI; fix any analyzer errors / Kotlin compile errors it reports
+- [x] T012 [US5] Run CI; fix any analyzer errors / Kotlin compile errors it reports
+  - Run 50759878485: analyze reported 0 errors (1 warning: unused `_barCompact` in lib/browser.dart, removed; 4 infos: Flutter 3.47 deprecations of material/cupertino imports, left as is). Release build compiled.
 - [x] T013 Bump `pubspec.yaml` to 1.0.3+9; README build line
