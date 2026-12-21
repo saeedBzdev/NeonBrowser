@@ -41,17 +41,48 @@ class _PasswordsPageState extends State<PasswordsPage> {
     });
   }
 
+  /// Device auth (fingerprint / face / screen lock) unless a successful one
+  /// happened in the last ~30 s. Shows a short message when there is no
+  /// screen lock or the check is canceled / fails.
+  Future<bool> _authorize() async {
+    final t = s.t;
+    if (await PasswordBridge.authValid()) return true;
+    final r = await PasswordBridge.deviceAuth(t.authTitle);
+    if (!mounted) return false;
+    switch (r) {
+      case 'ok':
+        return true;
+      case 'noLock':
+        _toast(context, t.noScreenLock);
+      case 'cancel':
+        _toast(context, t.authCanceled);
+      default:
+        _toast(context, t.authFailed);
+    }
+    return false;
+  }
+
   /// Device auth, then the password (null if refused / no screen lock).
   Future<String?> _unlock(int id) async {
-    final t = s.t;
-    final r = await PasswordBridge.deviceAuth(t.authTitle);
-    if (!mounted) return null;
-    if (r == 'noLock') {
-      _toast(context, t.noScreenLock);
-      return null;
+    if (!await _authorize()) return null;
+    final p = await PasswordBridge.reveal(id);
+    if (p == null && mounted) _toast(context, s.t.authFailed);
+    return p;
+  }
+
+  Future<void> _copyPassword(int id) async {
+    if (!await _authorize()) return;
+    var ok = await PasswordBridge.copy(id);
+    if (!ok) {
+      // Fallback: the native copy refused (e.g. the window just closed).
+      final p = await PasswordBridge.reveal(id);
+      if (p != null) {
+        await Clipboard.setData(ClipboardData(text: p));
+        ok = true;
+      }
     }
-    if (r != 'ok') return null;
-    return PasswordBridge.reveal(id);
+    if (!mounted) return;
+    _toast(context, ok ? s.t.passwordCopied : s.t.authFailed);
   }
 
   @override
@@ -227,12 +258,8 @@ class _PasswordsPageState extends State<PasswordsPage> {
                   final p = await _unlock(id);
                   if (p != null) setSheet(() => revealed = p);
                 }),
-                iconBtn(Icons.copy_rounded, t.copyPassword, () async {
-                  final p = revealed ?? await _unlock(id);
-                  if (p == null) return;
-                  await Clipboard.setData(ClipboardData(text: p));
-                  if (mounted) _toast(context, t.copied);
-                }),
+                iconBtn(Icons.copy_rounded, t.copyPassword,
+                    () => _copyPassword(id)),
               ]),
               const SizedBox(height: 14),
               Row(

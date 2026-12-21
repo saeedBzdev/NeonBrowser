@@ -30,7 +30,6 @@ class NeonExtension {
   /// Greasy Fork's code URL (the file name part is not checked).
   String get codeUrl =>
       'https://update.greasyfork.org/scripts/$greasyForkId/${Uri.encodeComponent(name)}.user.js';
-  String get pageUrl => 'https://greasyfork.org/scripts/$greasyForkId';
 
   static final all = <NeonExtension>[
     NeonExtension(
@@ -163,11 +162,6 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
       // The switch stays off.
       _toast(context, t.extFailed(e.name));
     }
-  }
-
-  void _openPage(NeonExtension e) {
-    browser.newTab(url: e.pageUrl);
-    Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   @override
@@ -328,19 +322,6 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
                               ],
                             ),
                           ),
-                        const SizedBox(height: 2),
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _openPage(e),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(t.viewOnGreasyFork,
-                                style: TextStyle(
-                                    color: Skin.neon ? Skin.neonCyan : s.accent,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700)),
-                          ),
-                        ),
                       ],
                     ),
                   ),

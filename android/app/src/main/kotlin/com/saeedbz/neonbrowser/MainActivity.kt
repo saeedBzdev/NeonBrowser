@@ -4,10 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.pm.PackageManager
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
-import android.os.CancellationSignal
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
@@ -19,12 +16,17 @@ import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
-import io.flutter.embedding.android.FlutterActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
-class MainActivity : FlutterActivity() {
+// FlutterFragmentActivity (not FlutterActivity): androidx BiometricPrompt
+// needs a FragmentActivity host.
+class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val REQUEST_FILE_CHOOSER = 7101
@@ -186,8 +188,11 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Device authentication before a saved password is shown: biometrics
-     * or the screen lock. Replies "ok", "fail" or "noLock".
+     * Device authentication before a saved password is shown or copied:
+     * fingerprint / face or the phone's PIN, pattern or password.
+     * API 30+: androidx BiometricPrompt with BIOMETRIC_STRONG | DEVICE_CREDENTIAL.
+     * Older: the KeyguardManager confirm-credential screen.
+     * Replies "ok", "cancel", "fail" or "noLock".
      */
     fun deviceAuth(title: String, result: MethodChannel.Result) {
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
@@ -195,46 +200,62 @@ class MainActivity : FlutterActivity() {
             result.success("noLock")
             return
         }
-        authResult?.success("fail")
+        authResult?.success("cancel")
         authResult = result
-        fun reply(ok: Boolean) {
-            val r = authResult ?: return
-            authResult = null
-            if (ok) Passwords.markAuthenticated()
-            r.success(if (ok) "ok" else "fail")
-        }
+        val heading = title.ifEmpty { "NeonBrowser" }
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val builder = BiometricPrompt.Builder(this).setTitle(title.ifEmpty { "NeonBrowser" })
-                if (Build.VERSION.SDK_INT >= 30) {
-                    builder.setAllowedAuthenticators(
-                        BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    builder.setDeviceCredentialAllowed(true)
-                }
-                builder.build().authenticate(
-                    CancellationSignal(), mainExecutor,
+            val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            if (Build.VERSION.SDK_INT >= 30 &&
+                BiometricManager.from(this).canAuthenticate(authenticators) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+            ) {
+                val prompt = BiometricPrompt(
+                    this, ContextCompat.getMainExecutor(this),
                     object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) = reply(true)
-                        override fun onAuthenticationError(code: Int, msg: CharSequence?) = reply(false)
+                        override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) =
+                            replyAuth("ok")
+
+                        override fun onAuthenticationError(code: Int, msg: CharSequence) =
+                            replyAuth(
+                                when (code) {
+                                    BiometricPrompt.ERROR_USER_CANCELED,
+                                    BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+                                    BiometricPrompt.ERROR_CANCELED -> "cancel"
+                                    BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> "noLock"
+                                    else -> "fail"
+                                }
+                            )
+                        // onAuthenticationFailed (one wrong finger) is not
+                        // final: the prompt stays open for another try.
                     }
+                )
+                prompt.authenticate(
+                    BiometricPrompt.PromptInfo.Builder()
+                        .setTitle(heading)
+                        .setAllowedAuthenticators(authenticators)
+                        .build()
                 )
             } else {
                 @Suppress("DEPRECATION")
-                val intent = km.createConfirmDeviceCredentialIntent(title, null)
+                val intent = km.createConfirmDeviceCredentialIntent(heading, null)
                 if (intent == null) {
-                    reply(true)
+                    replyAuth("noLock")
                 } else {
                     @Suppress("DEPRECATION")
                     startActivityForResult(intent, REQUEST_AUTH)
                 }
             }
         } catch (e: Exception) {
-            reply(false)
+            replyAuth("fail")
         }
+    }
+
+    private fun replyAuth(status: String) {
+        val r = authResult ?: return
+        authResult = null
+        if (status == "ok") Passwords.markAuthenticated()
+        r.success(status)
     }
 
     fun startTrackerVpn(result: MethodChannel.Result) {
@@ -297,13 +318,7 @@ class MainActivity : FlutterActivity() {
                 fileCallback = null
                 cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             }
-            REQUEST_AUTH -> {
-                val r = authResult
-                authResult = null
-                val ok = resultCode == Activity.RESULT_OK
-                if (ok) Passwords.markAuthenticated()
-                r?.success(if (ok) "ok" else "fail")
-            }
+            REQUEST_AUTH -> replyAuth(if (resultCode == Activity.RESULT_OK) "ok" else "cancel")
             REQUEST_VPN -> {
                 val ok = resultCode == Activity.RESULT_OK
                 if (ok) TrackerVpnService.start(this)

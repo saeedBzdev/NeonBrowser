@@ -1,7 +1,14 @@
 package com.saeedbz.neonbrowser
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -19,13 +26,16 @@ import javax.crypto.spec.GCMParameterSpec
  * one AES-256-GCM blob in private SharedPreferences, keyed by a
  * non-exportable Android Keystore key. Nothing is synced or logged.
  * Revealing a password in the UI needs device authentication first
- * ([markAuthenticated] opens a 60 s window for [reveal]); autofill into the
+ * ([markAuthenticated] opens a 30 s window for [reveal] and [copy], so a
+ * second tap right after does not prompt again); autofill into the
  * matching site does not.
  */
 object Passwords {
     private const val ALIAS = "neon_passwords_v1"
     private const val PREFS = "neon_passwords"
-    private const val AUTH_WINDOW_MS = 60_000L
+    private const val AUTH_WINDOW_MS = 30_000L
+    private const val CLIP_CLEAR_MS = 60_000L
+    private const val CLIP_LABEL = "NeonBrowser password"
 
     class Entry(
         val id: Long,
@@ -179,9 +189,45 @@ object Passwords {
         authUntil = SystemClock.elapsedRealtime() + AUTH_WINDOW_MS
     }
 
+    fun authValid(): Boolean = SystemClock.elapsedRealtime() <= authUntil
+
     /** The password, only within the window opened by device auth. */
     fun reveal(ctx: Context, id: Long): String? {
-        if (SystemClock.elapsedRealtime() > authUntil) return null
+        if (!authValid()) return null
         return byId(ctx, id)?.password
+    }
+
+    /**
+     * Copies the password (only within the auth window). The clip is marked
+     * sensitive (Android 13+ hides it from the clipboard preview) and is
+     * cleared after a minute if it is still ours.
+     */
+    fun copy(ctx: Context, id: Long): Boolean {
+        val pw = reveal(ctx, id) ?: return false
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val clip = ClipData.newPlainText(CLIP_LABEL, pw)
+        clip.description.extras = PersistableBundle().apply {
+            if (Build.VERSION.SDK_INT >= 33) {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            } else {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        cm.setPrimaryClip(clip)
+        val app = ctx.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                val c = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val ours = c.primaryClipDescription?.label == CLIP_LABEL &&
+                    c.primaryClip?.getItemAt(0)?.text?.toString() == pw
+                if (ours) {
+                    if (Build.VERSION.SDK_INT >= 28) c.clearPrimaryClip()
+                    else c.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+            } catch (e: Exception) {
+                // Clipboard not readable from the background: leave it.
+            }
+        }, CLIP_CLEAR_MS)
+        return true
     }
 }

@@ -73,6 +73,9 @@ dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
     // NotificationCompat / ServiceCompat / FileProvider for the downloader.
     implementation("androidx.core:core-ktx:1.13.1")
+    // Device auth (fingerprint / face / screen lock) before a saved password
+    // is shown or copied; needs MainActivity to be a FragmentActivity.
+    implementation("androidx.biometric:biometric:1.1.0")
     // @OptIn for the experimental androidx.webkit preconnect / prefetch APIs.
     implementation("androidx.annotation:annotation-experimental:1.4.1")
     // DNS over HTTPS resolver for the in-app DoH proxy (DohProxy.kt).

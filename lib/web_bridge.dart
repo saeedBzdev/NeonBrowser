@@ -202,11 +202,17 @@ class PasswordBridge {
         .toList();
   }
 
-  /// "ok" | "fail" | "noLock"
+  /// "ok" | "cancel" | "fail" | "noLock"
   static Future<String> deviceAuth(String title) async =>
       (await WebBridge._call<String>('deviceAuth', {'title': title})) ?? 'fail';
+  /// True while the ~30 s window opened by a successful [deviceAuth] lasts.
+  static Future<bool> authValid() async =>
+      (await WebBridge._call<bool>('pwAuthValid')) ?? false;
   static Future<String?> reveal(int id) =>
       WebBridge._call<String>('pwReveal', {'credId': id});
+  /// Copies natively (clip marked sensitive, cleared after ~60 s).
+  static Future<bool> copy(int id) async =>
+      (await WebBridge._call<bool>('pwCopy', {'credId': id})) ?? false;
   static Future<bool> update(int id, String username, String? password) async =>
       (await WebBridge._call<bool>('pwUpdate',
           {'credId': id, 'username': username, 'password': password})) ??

@@ -385,6 +385,11 @@ class Strings {
       'Set a screen lock on your phone to view saved passwords',
       'برای دیدن گذرواژه‌ها یک قفل صفحه روی گوشی تنظیم کن');
   String get authTitle => _p('Verify it\'s you', 'تأیید هویت');
+  String get authCanceled =>
+      _p('Verification canceled', 'تأیید هویت لغو شد');
+  String get authFailed =>
+      _p('Couldn\'t verify it\'s you', 'تأیید هویت انجام نشد');
+  String get passwordCopied => _p('Password copied', 'گذرواژه کپی شد');
   String get passwordsHint => _p(
       'Passwords never leave this phone: no sync, no cloud. They are encrypted with a key kept in Android\'s secure hardware, and viewing or copying one asks for your fingerprint, face or screen lock.',
       'گذرواژه‌ها هرگز از این گوشی خارج نمی‌شوند: بدون همگام‌سازی و بدون فضای ابری. با کلیدی در سخت‌افزار امن اندروید رمزنگاری می‌شوند و دیدن یا کپی کردنشان اثر انگشت، چهره یا قفل صفحه را می‌خواهد.');
@@ -417,9 +422,6 @@ class Strings {
   String get extensionCommands =>
       _p('Extension commands',
           'فرمان‌های افزونه');
-  String get viewOnGreasyFork =>
-      _p('View on Greasy Fork',
-          'مشاهده در Greasy Fork');
   String get font =>
       _p('Font',
           'فونت');

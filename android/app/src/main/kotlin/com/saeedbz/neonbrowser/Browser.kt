@@ -393,6 +393,8 @@ object Browser {
                 // ---- Passwords ----
                 "pwList" -> result.success(Passwords.list(act))
                 "pwReveal" -> result.success(Passwords.reveal(act, credId(call)))
+                "pwCopy" -> result.success(Passwords.copy(act, credId(call)))
+                "pwAuthValid" -> result.success(Passwords.authValid())
                 "pwUpdate" -> result.success(
                     Passwords.update(
                         act, credId(call), call.argument<String>("username") ?: "",

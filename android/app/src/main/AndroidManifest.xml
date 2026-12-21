@@ -3,6 +3,9 @@
          (Chromium). No analytics, no crash reporters, no telemetry SDKs. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- BiometricPrompt (saved passwords). Missing in 1.0.3+6, so the prompt threw
+         SecurityException and Show / Copy silently failed. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Downloads on Android 7-9 go to the app's own external folder and on
          10+ to MediaStore Downloads, so no storage permission is requested. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
