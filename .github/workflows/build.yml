@@ -3,7 +3,7 @@ name: Build NeonBrowser APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, v1.0.3]
 
 jobs:
   build:
@@ -24,8 +24,8 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos || true
+      - name: Analyze (fails on errors; warnings and infos are reported only)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Decode signing key
         env:

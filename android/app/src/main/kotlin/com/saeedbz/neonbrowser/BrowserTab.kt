@@ -41,11 +41,6 @@ import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
-/** Sites that get WebView's stock UA (see BrowserTab.wantsStockUa). */
-private val STOCK_UA_SITES = listOf(
-    "youtube.com", "youtu.be", "youtube-nocookie.com", "youtubekids.com", "googlevideo.com"
-)
-
 /**
  * One browser tab: a native Chromium WebView (Android System WebView) that
  * lives as long as the tab, independent of the Flutter platform view that
@@ -94,10 +89,12 @@ class BrowserTab(
     private val usRequests = ConcurrentHashMap<String, HttpURLConnection>()
     @Volatile private var userAgent = ""
     /**
-     * True while the tab shows a YouTube page: those get WebView's own
-     * user agent (see [STOCK_UA_SITES]) instead of the Chrome-like one.
+     * True while the tab shows a YouTube page: compatibility mode (see
+     * [SiteCompat]): stock UA, third-party cookies, no request handling and
+     * no app scripts.
      */
-    private var stockUa = false
+    @Volatile private var compat = false
+    @Volatile private var destroyed = false
     private val density: Float
     private val main = Handler(Looper.getMainLooper())
     private val chrome = Chrome()
@@ -140,12 +137,7 @@ class BrowserTab(
         s.cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         applyUserAgent()
         applyDarkening()
-        try {
-            CookieManager.getInstance()
-                .setAcceptThirdPartyCookies(webView, !BrowserConfig.blockThirdPartyCookies)
-        } catch (e: Exception) {
-            // ignore
-        }
+        applyThirdPartyCookies()
         webView.isVerticalScrollBarEnabled = true
         webView.isHorizontalScrollBarEnabled = false
         webView.webViewClient = Client()
@@ -366,7 +358,7 @@ class BrowserTab(
         }
         val js = "(function(h){var f=window[h];if(f)f(" + org.json.JSONObject.quote(rid) + "," +
             out.toString() + ");})(" + org.json.JSONObject.quote(usHubName) + ")"
-        main.post { webView.evaluateJavascript(js, null) }
+        main.post { if (!destroyed) webView.evaluateJavascript(js, null) }
     }
 
     /** JavaScript side of the GM_* layer; every call carries the tab token. */
@@ -599,43 +591,40 @@ class BrowserTab(
         webView.settings.javaScriptEnabled = BrowserConfig.javascript
         applyUserAgent()
         applyDarkening()
-        try {
-            CookieManager.getInstance()
-                .setAcceptThirdPartyCookies(webView, !BrowserConfig.blockThirdPartyCookies)
-        } catch (e: Exception) {
-            // ignore
-        }
+        applyThirdPartyCookies()
         applyAntiFingerprint()
         applyUserScripts()
     }
 
     /**
-     * YouTube plays only for a coherent browser identity. Our Chrome-like
+     * YouTube plays only for a coherent, unmodified browser. Our Chrome-like
      * UA (no "; wv" / "Version/4.0") no longer contains WebView's default
-     * UA, so WebView keeps sending `Sec-CH-UA: "Android WebView"` and
-     * blanks every high-entropy client hint (model, platform version, full
-     * version list). The player's attestation sees "Chrome" in the UA,
-     * "Android WebView" in the hints and empty device data, and the stream
-     * is refused ("Video unavailable"). On these sites the tab uses
-     * WebView's stock UA, whose hints match it (like any in-app browser).
+     * UA, so WebView keeps sending `Sec-CH-UA: "Android WebView"` and blanks
+     * every high-entropy client hint, and the tracker blocker breaks the
+     * page's ad requests. See [SiteCompat] for what compatibility mode turns
+     * off on these sites.
      */
-    private fun wantsStockUa(url: String?): Boolean {
-        if (desktop || url.isNullOrEmpty()) return false
-        val host = try {
-            Uri.parse(url).host
-        } catch (e: Exception) {
-            null
-        }?.lowercase()?.trimEnd('.') ?: return false
-        return STOCK_UA_SITES.any { host == it || host.endsWith(".$it") }
+    private fun wantsCompat(url: String?): Boolean = SiteCompat.isCompatUrl(url)
+
+    /** Switches compatibility mode for [url]'s site; true when it changed. */
+    private fun syncSiteModeFor(url: String?): Boolean {
+        val want = wantsCompat(url)
+        if (want == compat) return false
+        compat = want
+        applyUserAgent()
+        applyThirdPartyCookies()
+        return true
     }
 
-    /** Switches the UA for [url]'s site; true when it changed. */
-    private fun syncUserAgentFor(url: String?): Boolean {
-        val want = wantsStockUa(url)
-        if (want == stockUa) return false
-        stockUa = want
-        applyUserAgent()
-        return true
+    /** Third-party cookies: the user's setting, always allowed in compatibility mode. */
+    private fun applyThirdPartyCookies() {
+        val accept = compat || !BrowserConfig.blockThirdPartyCookies
+        try {
+            // Per-WebView switch; also applies to a private-profile WebView.
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, accept)
+        } catch (e: Exception) {
+            android.util.Log.w("NeonTab", "setAcceptThirdPartyCookies failed", e)
+        }
     }
 
     private fun applyUserAgent() {
@@ -650,7 +639,7 @@ class BrowserTab(
                 "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                     "Chrome/$major.0.0.0 Safari/537.36"
             // Stock WebView UA: keeps UA and client hints consistent.
-            stockUa -> base
+            compat -> base
             BrowserConfig.antiFingerprint ->
                 "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
                     "Chrome/$major.0.0.0 Mobile Safari/537.36"
@@ -683,7 +672,7 @@ class BrowserTab(
         ) {
             try {
                 fingerprintScript = WebViewCompat.addDocumentStartJavaScript(
-                    webView, Scripts.ANTI_FINGERPRINT, setOf("*")
+                    webView, SiteCompat.guardScript(Scripts.ANTI_FINGERPRINT), setOf("*")
                 )
             } catch (e: Exception) {
                 fingerprintScript = null
@@ -703,7 +692,7 @@ class BrowserTab(
             }
         }
         val uri = Uri.parse(raw)
-        syncUserAgentFor(raw)
+        syncSiteModeFor(raw)
         if (uri.scheme == "http" && shouldUpgrade(uri)) {
             pendingHttpFallback = raw
             webView.loadUrl(uri.buildUpon().scheme("https").build().toString())
@@ -716,15 +705,16 @@ class BrowserTab(
     fun loadInsecure(raw: String) {
         Uri.parse(raw).host?.let { Browser.httpExceptions.add(it.lowercase()) }
         pendingHttpFallback = null
-        syncUserAgentFor(raw)
+        syncSiteModeFor(raw)
         webView.loadUrl(raw)
     }
 
     fun setDesktop(on: Boolean) {
         if (desktop == on) return
         desktop = on
-        stockUa = wantsStockUa(webView.url)
+        compat = wantsCompat(webView.url)
         applyUserAgent()
+        applyThirdPartyCookies()
         webView.reload()
     }
 
@@ -767,6 +757,15 @@ class BrowserTab(
     }
 
     fun destroy() {
+        destroyed = true
+        // A tab closed while its video is fullscreen must not leave the
+        // custom view on the window.
+        try {
+            chrome.exitFullscreen()
+        } catch (e: Exception) {
+            android.util.Log.w("NeonTab", "exitFullscreen on destroy failed", e)
+        }
+        main.removeCallbacks(offerLater)
         detach()
         usRequests.values.forEach { c -> UserScripts.io.execute { try { c.disconnect() } catch (e: Exception) { /* ignore */ } } }
         usRequests.clear()
@@ -784,6 +783,8 @@ class BrowserTab(
     private fun shouldUpgrade(uri: Uri): Boolean {
         if (!BrowserConfig.httpsOnly) return false
         val host = uri.host?.lowercase() ?: return false
+        // Compatibility mode: YouTube is HTTPS anyway; leave its URLs as they are.
+        if (SiteCompat.isCompatPage(host)) return false
         if (Browser.httpExceptions.contains(host)) return false
         if (host == "localhost" || host.endsWith(".local") || host.endsWith(".localhost")) return false
         // IP literals and single-label intranet names rarely have certificates.
@@ -871,16 +872,16 @@ class BrowserTab(
                 "http", "https" -> {
                     if (request.isForMainFrame && scheme == "http" && shouldUpgrade(uri)) {
                         pendingHttpFallback = uri.toString()
-                        syncUserAgentFor(uri.toString())
+                        syncSiteModeFor(uri.toString())
                         view.loadUrl(uri.buildUpon().scheme("https").build().toString())
                         return true
                     }
                     // Entering / leaving YouTube: switch the UA first, then
                     // load with it (GET navigations only, POST bodies stay).
                     if (request.isForMainFrame && request.method.equals("GET", true) &&
-                        wantsStockUa(uri.toString()) != stockUa
+                        wantsCompat(uri.toString()) != compat
                     ) {
-                        syncUserAgentFor(uri.toString())
+                        syncSiteModeFor(uri.toString())
                         view.loadUrl(uri.toString())
                         return true
                     }
@@ -909,9 +910,9 @@ class BrowserTab(
             // Back/forward and restored tabs skip shouldOverrideUrlLoading;
             // WebView reloads this page by itself after a UA change.
             if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
-                syncUserAgentFor(url)
+                syncSiteModeFor(url)
             }
-            if (BrowserConfig.antiFingerprint &&
+            if (BrowserConfig.antiFingerprint && !compat &&
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
             ) {
                 view.evaluateJavascript(Scripts.ANTI_FINGERPRINT, null)
@@ -921,15 +922,21 @@ class BrowserTab(
 
         override fun onPageFinished(view: WebView, url: String?) {
             pendingHttpFallback = null
-            if (BrowserConfig.passwords && BrowserConfig.javascript) {
+            // Compatibility mode: no app scripts on YouTube pages.
+            val compatPage = SiteCompat.isCompatUrl(url)
+            if (BrowserConfig.passwords && BrowserConfig.javascript && !compatPage) {
                 view.evaluateJavascript(Scripts.PASSWORD_WATCH, null)
             }
             Browser.emit("finished", id, state() + mapOf("url" to (url ?: "")))
             if (usFallback.isNotEmpty() && BrowserConfig.javascript) {
                 usFallback.forEach { view.evaluateJavascript(it, null) }
             }
-            checkFits(view)
-            view.postDelayed({ checkFits(view) }, 800)
+            if (compatPage) {
+                Browser.emit("fits", id, mapOf("fits" to false))
+            } else {
+                checkFits(view)
+                view.postDelayed({ if (!destroyed) checkFits(view) }, 800)
+            }
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -972,7 +979,11 @@ class BrowserTab(
                 pageHost = host
                 blockedCount = 0
                 scheduleBlockedEmit()
-            } else if (BrowserConfig.blockTrackers &&
+            }
+            // Compatibility mode (YouTube page, YouTube host or a YouTube
+            // frame embedded elsewhere): WebView handles it untouched.
+            if (SiteCompat.leaveAlone(pageHost, host, request.requestHeaders)) return null
+            if (!request.isForMainFrame && BrowserConfig.blockTrackers &&
                 !BrowserConfig.allowlist.contains(pageHost) &&
                 !TrackerBlocker.sameSite(host, pageHost) &&
                 TrackerBlocker.isBlocked(host)
@@ -1043,9 +1054,18 @@ class BrowserTab(
                 callback.onCustomViewHidden()
                 return
             }
+            if (destroyed) {
+                callback.onCustomViewHidden()
+                return
+            }
             customView = view
             customCallback = callback
-            activity.showFullscreen(view) { onHideCustomView() }
+            if (!activity.showFullscreen(view) { onHideCustomView() }) {
+                customView = null
+                customCallback = null
+                callback.onCustomViewHidden()
+                return
+            }
             Browser.emit("fullscreen", id, mapOf("on" to true))
         }
 

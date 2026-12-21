@@ -10,7 +10,7 @@
 
 **English** · [فارسی](#فارسی)
 
-**Version 1.0.3** (build 6)
+**Version 1.0.3** (build 9)
 
 A private Android browser on the **Chromium engine** (Android System WebView), dressed in the same iOS 26 **liquid glass** design as Neon Message and Neon Dialer. Flutter UI + Kotlin native core.
 
@@ -21,6 +21,7 @@ A private Android browser on the **Chromium engine** (Android System WebView), d
 - **Font** setting (Settings › Appearance): System default, Vazirmatn (default), Sahel, Shabnam, Inter or Roboto, previewed in place and applied app-wide instantly (Latin-only fonts fall back to Vazirmatn for Persian).
 - **Smoother scrolling and a faster menu**: the WebView only tells Flutter when the bar should collapse or expand (instead of ~20 messages per second), page progress is sent in 10% steps, page console messages are no longer copied to logcat, the wallpaper and page are kept out of the bar's animation rebuilds, the glass blur is lighter (bar sigma 22 → 17, popups 24 → 12) and the ⋯ menu skips the blur while it animates in. The menu's top button row now fits any screen width (it overflowed on 412 dp phones).
 - `blob:` / `data:` downloads (files a page or script builds itself) are now saved too.
+- **YouTube compatibility mode** (build 9): on youtube.com, m.youtube.com, youtu.be, youtube-nocookie.com and youtubekids.com (and YouTube frames embedded in other sites) the tab behaves like a stock WebView: no tracker blocking, Speed-mode skipping or request handling, third-party cookies allowed, the stock WebView user agent, and none of the app's own scripts. Neon Extensions you switched on still run. Other sites keep every privacy feature.
 
 ### Browsing
 - **Glass top bar**: `[home] [address pill] [tabs] [⋯]`. The pill itself shows page loading: a soft translucent green fill grows from start to end (RTL aware) and fades out when the page is done.

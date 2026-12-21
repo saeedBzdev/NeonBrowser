@@ -93,7 +93,21 @@ object Downloads {
 
     private val items = LinkedHashMap<Long, Item>()
     private var loaded = false
-    private var lastSave = 0L
+    @Volatile private var lastSave = 0L
+    private val saveLock = Any()
+    private val lastId = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /**
+     * Unique, time-ordered id. Two downloads started in the same
+     * millisecond used to get the same id (same map slot, same .part file).
+     */
+    private fun newId(): Long {
+        while (true) {
+            val prev = lastId.get()
+            val next = maxOf(System.currentTimeMillis(), prev + 1)
+            if (lastId.compareAndSet(prev, next)) return next
+        }
+    }
 
     private fun ensure(ctx: Context) {
         synchronized(items) {
@@ -111,26 +125,30 @@ object Downloads {
                             continue
                         }
                         items[item.id] = item
+                        if (item.id > lastId.get()) lastId.set(item.id)
                     }
                 }
             } catch (e: Exception) {
-                // Start empty.
+                android.util.Log.w("NeonDownloads", "downloads.json unreadable, starting empty", e)
             }
         }
     }
 
+    /** Several download threads save at once: one writer at a time. */
     private fun save(ctx: Context) {
-        val arr = JSONArray()
-        synchronized(items) { items.values.forEach { arr.put(it.toJson()) } }
-        try {
-            val f = File(ctx.filesDir, "downloads.json")
-            val tmp = File(ctx.filesDir, "downloads.json.tmp")
-            tmp.writeText(arr.toString())
-            tmp.renameTo(f)
-        } catch (e: Exception) {
-            // ignore
+        synchronized(saveLock) {
+            val arr = JSONArray()
+            synchronized(items) { items.values.forEach { arr.put(it.toJson()) } }
+            try {
+                val f = File(ctx.filesDir, "downloads.json")
+                val tmp = File(ctx.filesDir, "downloads.json.tmp")
+                tmp.writeText(arr.toString())
+                if (!tmp.renameTo(f)) android.util.Log.w("NeonDownloads", "rename downloads.json failed")
+            } catch (e: Exception) {
+                android.util.Log.w("NeonDownloads", "save failed", e)
+            }
+            lastSave = SystemClock.uptimeMillis()
         }
-        lastSave = SystemClock.uptimeMillis()
     }
 
     private fun partFile(ctx: Context, item: Item): File {
@@ -159,7 +177,7 @@ object Downloads {
         return try {
             val name = fileName?.let { cleanName(it) }?.takeIf { it.isNotEmpty() }
                 ?: URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val item = Item(System.currentTimeMillis(), url, name,
+            val item = Item(newId(), url, name,
                 mimeType?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
                     ?: guessMime(name), userAgent, incognito)
             item.cookie = cookies?.getCookie(url)
@@ -190,7 +208,7 @@ object Downloads {
             if (!name.contains('.') && mime != null) {
                 MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { name = "$name.$it" }
             }
-            val item = Item(System.currentTimeMillis(), "data:", name,
+            val item = Item(newId(), "data:", name,
                 mime?.takeIf { it != "application/octet-stream" } ?: guessMime(name), null, incognito)
             val part = partFile(ctx, item)
             part.writeBytes(bytes)
@@ -374,6 +392,7 @@ object Downloads {
             save(ctx)
             DownloadService.notifyDone(ctx, item, viewIntent(ctx, item))
         } catch (e: Exception) {
+            android.util.Log.w("NeonDownloads", "download ${item.id} stopped: ${e.javaClass.simpleName}")
             if (item.stop == 2) {
                 part.delete()
                 synchronized(items) { items.remove(item.id) }

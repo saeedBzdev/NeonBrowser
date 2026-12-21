@@ -61,6 +61,11 @@ object Browser {
     }
 
     fun attach(act: MainActivity, messenger: BinaryMessenger, sharedPrefs: SharedPreferences) {
+        // Tabs created for an earlier activity hold its context: never reuse them.
+        if (activity !== act && tabs.isNotEmpty()) {
+            tabs.values.toList().forEach { it.destroy() }
+            tabs.clear()
+        }
         activity = act
         prefs = sharedPrefs
         BrowserConfig.load(sharedPrefs)

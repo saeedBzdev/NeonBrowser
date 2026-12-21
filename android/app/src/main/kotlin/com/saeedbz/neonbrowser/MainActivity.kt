@@ -19,6 +19,10 @@ import android.widget.FrameLayout
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import android.util.Log
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -133,7 +137,13 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) Browser.detach()
+        // Not only when finishing: if Android destroys the activity while
+        // the process lives on (e.g. "Don't keep activities", low memory),
+        // the tabs' WebViews and the channel would keep pointing at this
+        // dead activity and the next MainActivity would reuse them.
+        if (!isChangingConfigurations) Browser.detach()
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
         super.onDestroy()
     }
 
@@ -155,8 +165,10 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    fun showFullscreen(view: View, onExit: () -> Unit) {
-        val decor = window.decorView as? FrameLayout ?: return
+    /** Returns false when the view could not be shown (caller must hide it). */
+    fun showFullscreen(view: View, onExit: () -> Unit): Boolean {
+        val decor = window.decorView as? FrameLayout ?: return false
+        (view.parent as? ViewGroup)?.removeView(view)
         fullscreenView = view
         fullscreenExit = onExit
         decor.addView(
@@ -166,12 +178,28 @@ class MainActivity : FlutterFragmentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        // Real fullscreen for videos: hide the status and navigation bars.
+        try {
+            WindowCompat.getInsetsController(window, decor).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        } catch (e: Exception) {
+            Log.w("NeonMain", "hide system bars failed", e)
+        }
+        return true
     }
 
     fun hideFullscreen(view: View) {
         (view.parent as? ViewGroup)?.removeView(view)
         fullscreenView = null
         fullscreenExit = null
+        try {
+            WindowCompat.getInsetsController(window, window.decorView)
+                .show(WindowInsetsCompat.Type.systemBars())
+        } catch (e: Exception) {
+            Log.w("NeonMain", "show system bars failed", e)
+        }
     }
 
     /** Android 13+: the download progress notification needs this. */

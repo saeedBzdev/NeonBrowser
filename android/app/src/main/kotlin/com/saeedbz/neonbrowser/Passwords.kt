@@ -112,7 +112,20 @@ object Passwords {
                 }
             }
         } catch (e: Exception) {
-            // Unreadable vault (key lost on a restore): start empty.
+            // Unreadable vault (key lost on a restore, or a Keystore error).
+            // Keep the old blob aside instead of letting the next save
+            // overwrite it, so a transient error never wipes the vault.
+            android.util.Log.w("NeonPasswords", "vault unreadable: ${e.javaClass.simpleName}")
+            try {
+                val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val blob = prefs.getString("vault", null)
+                if (!blob.isNullOrEmpty()) {
+                    prefs.edit().putString("vault_unreadable_${System.currentTimeMillis()}", blob)
+                        .remove("vault").apply()
+                }
+            } catch (e2: Exception) {
+                android.util.Log.w("NeonPasswords", "could not keep unreadable vault", e2)
+            }
         }
         cache = out
         return out

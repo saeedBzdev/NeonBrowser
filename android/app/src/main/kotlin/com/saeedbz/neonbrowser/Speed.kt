@@ -63,6 +63,9 @@ object Speed {
             }
         }
         if (!prefetch || url == lastPrefetch) return
+        // Compatibility mode: YouTube pages are never prefetched (a prefetch
+        // is a request with different headers than the tab's own load).
+        if (SiteCompat.isCompatPage(host)) return
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.PROFILE_URL_PREFETCH)) {
                 val profile = defaultProfile() ?: return
