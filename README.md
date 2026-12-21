@@ -10,7 +10,7 @@
 
 **English** · [فارسی](#فارسی)
 
-**Version 1.0.3** (build 9)
+**Version 1.0.3** (build 10)
 
 A private Android browser on the **Chromium engine** (Android System WebView), dressed in the same iOS 26 **liquid glass** design as Neon Message and Neon Dialer. Flutter UI + Kotlin native core.
 
@@ -21,6 +21,7 @@ A private Android browser on the **Chromium engine** (Android System WebView), d
 - **Font** setting (Settings › Appearance): System default, Vazirmatn (default), Sahel, Shabnam, Inter or Roboto, previewed in place and applied app-wide instantly (Latin-only fonts fall back to Vazirmatn for Persian).
 - **Smoother scrolling and a faster menu**: the WebView only tells Flutter when the bar should collapse or expand (instead of ~20 messages per second), page progress is sent in 10% steps, page console messages are no longer copied to logcat, the wallpaper and page are kept out of the bar's animation rebuilds, the glass blur is lighter (bar sigma 22 → 17, popups 24 → 12) and the ⋯ menu skips the blur while it animates in. The menu's top button row now fits any screen width (it overflowed on 412 dp phones).
 - `blob:` / `data:` downloads (files a page or script builds itself) are now saved too.
+- **Password autofill hardening** (build 10): no autofill on page load (tap the Fill password chip), main frame only, exact-origin matching, and the bridge is a Chromium WebMessageListener that checks the sender frame/origin plus a per-page secret.
 - **YouTube compatibility mode** (build 9): on youtube.com, m.youtube.com, youtu.be, youtube-nocookie.com and youtubekids.com (and YouTube frames embedded in other sites) the tab behaves like a stock WebView: no tracker blocking, Speed-mode skipping or request handling, third-party cookies allowed, the stock WebView user agent, and none of the app's own scripts. Neon Extensions you switched on still run. Other sites keep every privacy feature.
 
 ### Browsing
@@ -33,7 +34,7 @@ A private Android browser on the **Chromium engine** (Android System WebView), d
 - **Tabs and private tabs** with a glass tab-switcher grid (page snapshots, Tabs / Private switch). Private tabs use a separate WebView profile (Android WebView multi-profile) that is deleted when the last private tab closes.
 - Bookmarks, history (searchable, grouped by day), favorites on the start page.
 - **Downloads with pause / resume / cancel**: NeonBrowser's own downloader (HttpURLConnection with `Range` requests, resumes from the partial file, foreground service with a progress notification). Finished files go to the public Downloads folder through MediaStore (Android 10+). Glass downloads page with progress, speed and per-file buttons.
-- **Saved passwords**: offers to save after you sign in (detected by an injected script on form submit), fills the login automatically next time (chooser when there are several accounts). Vault encrypted with AES-256-GCM using an Android Keystore key, never synced or logged. Settings › Saved passwords: search, view (fingerprint / face / screen lock first), copy, edit, delete.
+- **Saved passwords**: offers to save after you sign in (detected by a script in the page's main frame on form submit). Next time a **Fill password** chip appears on a login page and the login is filled only when you tap it (chooser when there are several accounts); nothing is filled on page load. Logins are matched to the exact origin (scheme, host, port) of the main frame; frames and other origins never see the bridge or a password (Chromium-verified frame/origin check plus a per-page secret). Vault encrypted with AES-256-GCM using an Android Keystore key, never synced or logged. Settings › Saved passwords: search, view (fingerprint / face / screen lock first), copy, edit, delete.
 - **Reader mode** (readability-style extraction, rendered natively in glass with Vazirmatn, adjustable text size).
 - **Find in page**, **desktop site** toggle, **share**, long-press link/image menu (open in new / private tab, copy, share, download image), file uploads, fullscreen video, open-with-app links (`intent:`, `mailto:` …).
 - Can be set as the **default browser**.
@@ -95,7 +96,7 @@ Tracker list: [EasyList / EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.
 - منوی «⋯» با ردیف دکمه‌های گرد شیشه‌ای: عقب، جلو، ستاره نشانک، دانلودها، بارگذاری دوباره.
 - تنظیم «هنگام باز شدن برنامه»: آخرین زبانه یا صفحه خانه.
 - **دانلود با توقف موقت / ادامه / لغو** (دانلودکننده اختصاصی با درخواست Range و اعلان پیشرفت).
-- **گذرواژه‌های ذخیره‌شده**: ذخیره پس از ورود، پرکردن خودکار، رمزنگاری با کلید Android Keystore، نمایش فقط پس از اثر انگشت یا قفل صفحه.
+- **گذرواژه‌های ذخیره‌شده**: ذخیره پس از ورود، پیشنهاد پرکردن که فقط با لمس شما پر می‌کند (فقط قاب اصلی صفحه و دقیقاً همان مبدأ؛ هیچ‌وقت در iframe یا سایت دیگر)، رمزنگاری با کلید Android Keystore، نمایش فقط پس از اثر انگشت یا قفل صفحه.
 - ورود آدرس یا جستجو؛ موتور جستجو: **DuckDuckGo** (پیش‌فرض)، گوگل، Brave Search، Startpage. پیشنهاد محلی از تاریخچه و نشانک‌ها (هنگام تایپ چیزی ارسال نمی‌شود). نوار پیشرفت، آیکون قفل، بارگذاری دوباره/توقف.
 - **زبانه‌ها و زبانه‌های خصوصی** با صفحه شیشه‌ای مرور زبانه‌ها. زبانه خصوصی پروفایل جداگانه WebView دارد که با بستن آخرین زبانه خصوصی پاک می‌شود.
 - نشانک‌ها، تاریخچه (قابل جستجو، گروه‌بندی روزانه)، برگزیده‌ها در صفحه شروع.

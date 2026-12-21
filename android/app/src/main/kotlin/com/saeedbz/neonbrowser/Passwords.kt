@@ -27,8 +27,10 @@ import javax.crypto.spec.GCMParameterSpec
  * non-exportable Android Keystore key. Nothing is synced or logged.
  * Revealing a password in the UI needs device authentication first
  * ([markAuthenticated] opens a 30 s window for [reveal] and [copy], so a
- * second tap right after does not prompt again); autofill into the
- * matching site does not.
+ * second tap right after does not prompt again). Filling a login form is
+ * never automatic: the page's main frame gets a suggestion and the
+ * password is filled only after the user taps it, and only into a page
+ * whose origin (scheme, host, port) is exactly the saved one.
  */
 object Passwords {
     private const val ALIAS = "neon_passwords_v1"
@@ -61,6 +63,21 @@ object Passwords {
     fun originOf(url: String): String {
         val u = Uri.parse(url)
         return "${u.scheme ?: "https"}://${(u.host ?: "").lowercase()}"
+    }
+
+    /**
+     * Exact web origin of [url]: lowercase scheme://host, plus :port when it
+     * is not the scheme's default ("" when there is no http(s) host). Same
+     * shape as JavaScript's location.origin, so both sides compare equal.
+     */
+    fun exactOrigin(url: String): String {
+        val u = Uri.parse(url)
+        val scheme = (u.scheme ?: "").lowercase()
+        val host = (u.host ?: "").lowercase()
+        if (host.isEmpty() || (scheme != "https" && scheme != "http")) return ""
+        val port = u.port
+        val def = if (scheme == "https") 443 else 80
+        return if (port == -1 || port == def) "$scheme://$host" else "$scheme://$host:$port"
     }
 
     private fun key(): SecretKey {
@@ -148,12 +165,12 @@ object Passwords {
         )
     }
 
+    /** Logins saved for exactly this page origin (no subdomain or scheme mixing). */
     @Synchronized
     fun forUrl(ctx: Context, url: String): List<Entry> {
-        val site = siteOf(url)
-        val https = url.startsWith("https://")
-        if (site.isEmpty()) return emptyList()
-        return all(ctx).filter { it.host == site && (https || it.origin.startsWith("http://")) }
+        val origin = exactOrigin(url)
+        if (origin.isEmpty()) return emptyList()
+        return all(ctx).filter { exactOrigin(it.origin) == origin }
     }
 
     /** 0 = new, 1 = update of an existing username, -1 = already saved as is. */
@@ -167,13 +184,14 @@ object Passwords {
     fun save(ctx: Context, url: String, username: String, password: String) {
         val now = System.currentTimeMillis()
         val list = all(ctx)
-        val site = siteOf(url)
-        val existing = list.firstOrNull { it.host == site && it.username == username }
+        val origin = exactOrigin(url)
+        if (origin.isEmpty()) return
+        val existing = list.firstOrNull { exactOrigin(it.origin) == origin && it.username == username }
         if (existing != null) {
             existing.password = password
             existing.updated = now
         } else {
-            list.add(Entry(now, originOf(url), username, password, now, now))
+            list.add(Entry(now, origin, username, password, now, now))
         }
         persist(ctx)
     }

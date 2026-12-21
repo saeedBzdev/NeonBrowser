@@ -144,19 +144,23 @@ return !!(e&&h<=window.innerHeight+4);}catch(x){return false;}})()
      * Login form watcher, run in the main frame after each page load.
      * Reports a submitted username/password to the native bridge (which
      * keeps it in memory and asks the user whether to save it), and tells
-     * it when a password field shows up so saved logins can be filled.
+     * it when a password field shows up so a fill suggestion can be shown
+     * (main frame only, token-checked; see BrowserTab.installPasswordBridge).
      */
-    const val PASSWORD_WATCH = """
-(function(){
-  if (window.top !== window || window.__neonPwW) return; window.__neonPwW = true;
-  var B = window.__neonPw; if (!B) return;
+    fun passwordWatch(bridge: String, token: String, origin: String): String = """
+(function(N, T, O){
+  if (window.top !== window || location.origin !== O) return;
+  var B = window[N]; if (!B || typeof B.postMessage !== 'function') return;
+  var post = B.postMessage.bind(B), stringify = JSON.stringify;
+  try { delete window[N]; } catch (e) {}
 """ + PW_HELPERS + """
+  function send(m){ m.t = T; try { post(stringify(m)); } catch (e) {} }
   function capture(){
     var list = pws(), pw = null;
     for (var i = 0; i < list.length; i++) if (list[i].value) { pw = list[i]; break; }
     if (!pw) return;
     var u = userFor(pw);
-    try { B.submit(u ? u.value : '', pw.value); } catch (e) {}
+    send({k: 'submit', u: u ? u.value : '', p: pw.value});
   }
   document.addEventListener('submit', capture, true);
   document.addEventListener('keydown', function(e){ if (e.key === 'Enter' && e.target && e.target.type === 'password') capture(); }, true);
@@ -166,18 +170,23 @@ return !!(e&&h<=window.innerHeight+4);}catch(x){return false;}})()
     var t = (b.getAttribute('type') || '').toLowerCase();
     if (t === 'submit' || b.form || /log|sign|next|continue|submit|enter|ورود|بعدی/i.test(b.textContent || b.value || '')) capture();
   }, true);
-  function check(){ if (pws().length) { try { B.ready(); } catch (e) {} return true; } return false; }
+  function check(){ if (pws().length) { send({k: 'ready'}); return true; } return false; }
   if (!check()) {
     var mo = new MutationObserver(function(){ if (check()) mo.disconnect(); });
     mo.observe(document.documentElement, {childList: true, subtree: true});
     setTimeout(function(){ mo.disconnect(); }, 20000);
   }
-})();
+})($bridge, $token, $origin);
 """
 
-    /** Fills [user]/[pass] (already JSON-quoted) into the first login form. */
-    fun passwordFill(user: String, pass: String): String = """
-(function(U, P){
+    /**
+     * Fills [user]/[pass] (already JSON-quoted) into the first login form of
+     * the main frame, only if it is still on [origin] (JSON-quoted). Run
+     * only after the user tapped the fill suggestion.
+     */
+    fun passwordFill(origin: String, user: String, pass: String): String = """
+(function(O, U, P){
+  if (window.top !== window || location.origin !== O) return false;
 """ + PW_HELPERS + """
   var list = pws(); if (!list.length) return false;
   var pw = list[0], u = userFor(pw);
@@ -186,7 +195,7 @@ return !!(e&&h<=window.innerHeight+4);}catch(x){return false;}})()
   if (u && U) put(u, U);
   put(pw, P); pw.blur();
   return true;
-})($user, $pass);
+})($origin, $user, $pass);
 """
 
     // ---- Neon Extensions (userscripts), see UserScripts.kt ----

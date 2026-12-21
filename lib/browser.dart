@@ -49,6 +49,10 @@ class _BrowserScreenState extends State<BrowserScreen>
   int _findActive = 0;
   int _findTotal = 0;
   bool _fullscreen = false;
+
+  /// Saved logins offered for the current page of a tab: a chip the user
+  /// taps to fill (nothing is filled without that tap).
+  _PwSuggestion? _pwSuggest;
   double _scrollAcc = 0;
   StreamSubscription<Map<String, Object?>>? _events;
 
@@ -210,10 +214,14 @@ class _BrowserScreenState extends State<BrowserScreen>
           _offerPassword(id, e['site'] as String? ?? '',
               e['username'] as String? ?? '', e['update'] == true);
         }
-      case 'pwChoose':
-        if (isCurrent) {
-          _chooseAccount(id, e['site'] as String? ?? '', e['accounts']);
+      case 'pwSuggest':
+        final accounts = e['accounts'];
+        if (accounts is List && accounts.isNotEmpty) {
+          setState(() => _pwSuggest = _PwSuggestion(
+              id, e['site'] as String? ?? '', accounts));
         }
+      case 'pwSuggestClear':
+        if (_pwSuggest?.tabId == id) setState(() => _pwSuggest = null);
     }
   }
 
@@ -304,6 +312,76 @@ class _BrowserScreenState extends State<BrowserScreen>
     } else {
       PasswordBridge.dismissOffered(tabId);
     }
+  }
+
+  /// The user tapped the fill chip: one account fills at once, several
+  /// open a picker first.
+  void _onPwSuggestTap() {
+    final sug = _pwSuggest;
+    if (sug == null) return;
+    setState(() => _pwSuggest = null);
+    final list = sug.accounts.whereType<Map<Object?, Object?>>().toList();
+    if (list.length == 1) {
+      PasswordBridge.fill(sug.tabId, (list.first['id'] as num?)?.toInt() ?? 0);
+    } else {
+      _chooseAccount(sug.tabId, sug.site, list);
+    }
+  }
+
+  Widget _pwChip(bool dark, double topInset) {
+    final sug = _pwSuggest!;
+    final fg = Skin.fg(dark);
+    final list = sug.accounts.whereType<Map<Object?, Object?>>().toList();
+    final who = list.length == 1 && '${list.first['username'] ?? ''}'.isNotEmpty
+        ? '${list.first['username']}'
+        : sug.site;
+    return Positioned(
+      top: topInset + 8,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: GlassChrome(
+          dark: dark,
+          intensity: s.glass,
+          padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 4, 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Pressable(
+                semanticLabel: s.t.fillPassword,
+                onTap: _onPwSuggestTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.key_rounded, size: 18, color: fg),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text('${s.t.fillPassword} · $who',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: fg,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                  ]),
+                ),
+              ),
+              Pressable(
+                semanticLabel: s.t.notNow,
+                onTap: () => setState(() => _pwSuggest = null),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(Icons.close_rounded,
+                      size: 18, color: fg.withValues(alpha: 0.7)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _chooseAccount(int tabId, String site, Object? accounts) {
@@ -1030,6 +1108,13 @@ class _BrowserScreenState extends State<BrowserScreen>
                             : _topBar(dark, tab, top, c, blank),
                       ),
                     if (blank && !_fullscreen && !_finding) _heroPill(dark, tab),
+                    if (_pwSuggest != null &&
+                        _pwSuggest!.tabId == tab?.id &&
+                        !blank &&
+                        !_fullscreen &&
+                        !_editing &&
+                        !_finding)
+                      _pwChip(dark, top + _barFull),
                   ],
                 );
               },
@@ -1712,4 +1797,12 @@ class _LoadFillState extends State<LoadFill> with TickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// Saved logins offered for one page of one tab (usernames and ids only).
+class _PwSuggestion {
+  final int tabId;
+  final String site;
+  final List<Object?> accounts;
+  const _PwSuggestion(this.tabId, this.site, this.accounts);
 }

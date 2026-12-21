@@ -30,7 +30,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -81,6 +83,15 @@ class BrowserTab(
     private val usBridgeName = "__neon_" + randomHex(5)
     private val usHubName = "__neonH_" + randomHex(5)
     private val usHandlers = ArrayList<ScriptHandler>()
+    // ---- Password bridge (see installPasswordBridge); declared before
+    // init {} because configure() installs it there. ----
+    /** Random name of the WebMessageListener object the watcher posts to. */
+    private val pwBridgeName = "__neonP_" + randomHex(5)
+    /** Per-page secret for the password bridge; rotated on every page start. */
+    @Volatile private var pwToken = randomHex(16)
+    private var pwBridgeReady = false
+    /** Origin the current fill suggestion was made for ("" = none). */
+    private var pwSuggestOrigin = ""
     /** Old WebViews without document-start scripts: injected on page finish. */
     private var usFallback: List<String> = emptyList()
     /** Userscript menu commands of the current page (key -> label). */
@@ -161,7 +172,7 @@ class BrowserTab(
             if (done) Browser.emit("find", id, mapOf("active" to active, "total" to total))
         }
         applyAntiFingerprint()
-        webView.addJavascriptInterface(PwBridge(), "__neonPw")
+        installPasswordBridge()
         webView.addJavascriptInterface(UsBridge(), usBridgeName)
         applyUserScripts()
     }
@@ -502,34 +513,86 @@ class BrowserTab(
         }
     }
 
-    // ---- Passwords (see Passwords.kt / Scripts.PASSWORD_WATCH) ----
+    // ---- Passwords (see Passwords.kt / Scripts.passwordWatch) ----
 
     /** Captured on submit; kept in memory only until offered. */
     private var pendingCred: Triple<String, String, String>? = null
     /** Offered to the user, waiting for "Save". */
     private var offeredCred: Triple<String, String, String>? = null
-    private var filledThisPage = false
+    private var suggestedThisPage = false
     private val offerLater = Runnable { offerPending() }
 
-    private inner class PwBridge {
-        @JavascriptInterface
-        fun submit(user: String?, pass: String?) {
-            val u = user ?: ""
-            val p = pass ?: ""
-            if (p.isEmpty() || p.length > 512 || u.length > 512) return
-            main.post {
-                val url = webView.url ?: return@post
-                if (!url.startsWith("http")) return@post
-                pendingCred = Triple(url, u, p)
+    /**
+     * Password bridge. Not an addJavascriptInterface object (those are
+     * reachable from every frame of every origin): a WebMessageListener
+     * whose callback gets the sender's frame and origin from Chromium
+     * itself. Only the top-level main frame is listened to, only while its
+     * origin equals the tab's current page origin, and every message must
+     * carry [pwToken], a per-page random secret that only the main frame
+     * receives (via evaluateJavascript, see [Scripts.passwordWatch]).
+     * Old WebViews without WEB_MESSAGE_LISTENER get no password bridge at
+     * all (no save offers, no fill suggestions) instead of a weaker one.
+     */
+
+    private fun installPasswordBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        try {
+            WebViewCompat.addWebMessageListener(
+                webView, pwBridgeName, setOf("*"),
+                object : WebViewCompat.WebMessageListener {
+                    override fun onPostMessage(
+                        view: WebView,
+                        message: WebMessageCompat,
+                        sourceOrigin: Uri,
+                        isMainFrame: Boolean,
+                        replyProxy: JavaScriptReplyProxy
+                    ) {
+                        onPwMessage(message.data, sourceOrigin, isMainFrame)
+                    }
+                }
+            )
+            pwBridgeReady = true
+        } catch (e: Exception) {
+            android.util.Log.w("NeonTab", "password bridge unavailable", e)
+        }
+    }
+
+    /** Runs on the UI thread (WebMessageListener contract). */
+    private fun onPwMessage(data: String?, sourceOrigin: Uri, isMainFrame: Boolean) {
+        if (destroyed || !isMainFrame || data == null || data.length > 4096) return
+        if (!BrowserConfig.passwords) return
+        val url = webView.url ?: return
+        val origin = Passwords.exactOrigin(url)
+        if (origin.isEmpty() || Passwords.exactOrigin(sourceOrigin.toString()) != origin) return
+        val msg = try {
+            org.json.JSONObject(data)
+        } catch (e: Exception) {
+            return
+        }
+        if (msg.optString("t") != pwToken) return
+        when (msg.optString("k")) {
+            "submit" -> {
+                val u = msg.optString("u")
+                val p = msg.optString("p")
+                if (p.isEmpty() || p.length > 512 || u.length > 512) return
+                pendingCred = Triple(origin, u, p)
                 main.removeCallbacks(offerLater)
                 main.postDelayed(offerLater, 3500)
             }
+            "ready" -> suggestFill(origin)
         }
+    }
 
-        @JavascriptInterface
-        fun ready() {
-            main.post { autofill() }
-        }
+    /** The JS watcher for this page, bound to this page's token and origin. */
+    private fun passwordWatchScript(): String? {
+        if (!pwBridgeReady) return null
+        val origin = Passwords.exactOrigin(webView.url ?: return null)
+        if (origin.isEmpty()) return null
+        return Scripts.passwordWatch(
+            org.json.JSONObject.quote(pwBridgeName),
+            org.json.JSONObject.quote(pwToken),
+            org.json.JSONObject.quote(origin)
+        )
     }
 
     private fun offerPending() {
@@ -557,30 +620,51 @@ class BrowserTab(
         offeredCred = null
     }
 
-    private fun autofill() {
-        if (filledThisPage || !BrowserConfig.passwords) return
-        val url = webView.url ?: return
-        val entries = Passwords.forUrl(activity, url)
+    /**
+     * A login form showed up in the main frame: offer the saved accounts
+     * for exactly this origin (usernames only). Nothing is filled here; the
+     * app shows a chip and [fill] runs only when the user taps it.
+     */
+    private fun suggestFill(origin: String) {
+        if (suggestedThisPage || !BrowserConfig.passwords) return
+        val entries = Passwords.forUrl(activity, origin)
         if (entries.isEmpty()) return
-        filledThisPage = true
-        if (entries.size == 1) {
-            fill(entries[0].id)
-        } else {
-            Browser.emit(
-                "pwChoose", id,
-                mapOf(
-                    "site" to Passwords.siteOf(url),
-                    "accounts" to entries.map { mapOf("id" to it.id, "username" to it.username) }
-                )
+        suggestedThisPage = true
+        pwSuggestOrigin = origin
+        Browser.emit(
+            "pwSuggest", id,
+            mapOf(
+                "site" to Passwords.siteOf(origin),
+                "accounts" to entries.map { mapOf("id" to it.id, "username" to it.username) }
             )
-        }
+        )
     }
 
+    private fun clearSuggestion() {
+        if (pwSuggestOrigin.isEmpty()) return
+        pwSuggestOrigin = ""
+        Browser.emit("pwSuggestClear", id, emptyMap())
+    }
+
+    /**
+     * Fills a saved login after the user tapped the suggestion. Refused
+     * unless the main frame is still on the exact origin the suggestion was
+     * made for and the login belongs to that origin; the script runs in the
+     * main frame only and checks location.origin again before writing.
+     */
     fun fill(credId: Long): Boolean {
+        if (!BrowserConfig.passwords) return false
         val url = webView.url ?: return false
-        val e = Passwords.forUrl(activity, url).firstOrNull { it.id == credId } ?: return false
+        val origin = Passwords.exactOrigin(url)
+        if (origin.isEmpty() || origin != pwSuggestOrigin) return false
+        val e = Passwords.forUrl(activity, origin).firstOrNull { it.id == credId } ?: return false
+        if (Passwords.exactOrigin(e.origin) != origin) return false
         webView.evaluateJavascript(
-            Scripts.passwordFill(org.json.JSONObject.quote(e.username), org.json.JSONObject.quote(e.password)),
+            Scripts.passwordFill(
+                org.json.JSONObject.quote(origin),
+                org.json.JSONObject.quote(e.username),
+                org.json.JSONObject.quote(e.password)
+            ),
             null
         )
         return true
@@ -899,7 +983,10 @@ class BrowserTab(
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             offerPending()
-            filledThisPage = false
+            suggestedThisPage = false
+            // New document: old token and suggestion die with the old page.
+            pwToken = randomHex(16)
+            clearSuggestion()
             scrollDir = 2
             lastProgress = -1
             if (usCommands.isNotEmpty()) {
@@ -925,7 +1012,7 @@ class BrowserTab(
             // Compatibility mode: no app scripts on YouTube pages.
             val compatPage = SiteCompat.isCompatUrl(url)
             if (BrowserConfig.passwords && BrowserConfig.javascript && !compatPage) {
-                view.evaluateJavascript(Scripts.PASSWORD_WATCH, null)
+                passwordWatchScript()?.let { view.evaluateJavascript(it, null) }
             }
             Browser.emit("finished", id, state() + mapOf("url" to (url ?: "")))
             if (usFallback.isNotEmpty() && BrowserConfig.javascript) {

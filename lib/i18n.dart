@@ -360,8 +360,8 @@ class Strings {
   String get offerSavePasswords =>
       _p('Save & fill passwords', 'ذخیره و پرکردن گذرواژه‌ها');
   String get offerSavePasswordsHint => _p(
-      'Offers to save a password after you sign in, and fills it in on the same site next time.',
-      'پس از ورود به سایت پیشنهاد ذخیره گذرواژه می‌دهد و دفعه بعد در همان سایت آن را پر می‌کند.');
+      'Offers to save a password after you sign in. Next time on the same site it suggests it, and fills it only when you tap.',
+      'پس از ورود به سایت پیشنهاد ذخیره گذرواژه می‌دهد و دفعه بعد در همان سایت پیشنهاد پرکردن می‌دهد؛ فقط با لمس شما پر می‌شود.');
   String get savePasswordQ => _p('Save password?', 'گذرواژه ذخیره شود؟');
   String get updatePasswordQ =>
       _p('Update password?', 'گذرواژه به‌روز شود؟');
@@ -369,6 +369,7 @@ class Strings {
   String get notNow => _p('Not now', 'الان نه');
   String get passwordSaved => _p('Password saved', 'گذرواژه ذخیره شد');
   String get chooseAccount => _p('Sign in as', 'ورود با');
+  String get fillPassword => _p('Fill password', 'پرکردن گذرواژه');
   String get username => _p('Username', 'نام کاربری');
   String get password => _p('Password', 'گذرواژه');
   String get copyUsername => _p('Copy username', 'کپی نام کاربری');
