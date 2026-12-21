@@ -15,4 +15,5 @@
 
 ## Phase 4: Release (US4)
 - [x] T008 Bump `pubspec.yaml` to 1.0.3+10; README
-- [ ] T009 CI run on `v1.0.3` green (analyze + release build), APK cert SHA-256 starts with 99829e32
+- [x] T009 CI run on `v1.0.3` green (analyze + release build), APK cert SHA-256 starts with 99829e32
+  - Run 50767490739 (commit 94323c0): analyze passed, release build OK; APK 1.0.3 (10), v2 cert 99829e32…7c28 = release key
