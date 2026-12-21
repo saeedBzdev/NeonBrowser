@@ -85,6 +85,7 @@ probe("A_as_is")
 call("Runtime.evaluate", {"expression": "(()=>{const v=document.querySelector('video'); if(v){v.muted=true; v.play().catch(e=>window.__perr=String(e));} return 1})()"})
 drain(15)
 probe("A_after_play")
+sh("adb exec-out screencap -p > yt/2-after-play.png")
 
 URL = results["A_as_is"].get("url") if isinstance(results.get("A_as_is"), dict) else None
 URL = URL or "https://m.youtube.com/watch?v=jNQXAC9IVRw"
@@ -100,6 +101,7 @@ def variant(tag, ua, meta=None):
     call("Runtime.evaluate", {"expression": "(()=>{const v=document.querySelector('video'); if(v){v.muted=true; v.play().catch(()=>0);} return 1})()"})
     drain(15)
     probe(tag)
+    sh(f"adb exec-out screencap -p > yt/v_{tag}.png")
     fails = [e['params'] for e in events if e.get('method') == 'Network.loadingFailed']
     resp = [(e['params']['response']['status'], e['params']['response']['url'][:120]) for e in events if e.get('method') == 'Network.responseReceived' and ('googlevideo' in e['params']['response']['url'] or 'youtubei' in e['params']['response']['url'] or 'jnn-pa' in e['params']['response']['url'])]
     results[tag + "_net"] = {"failed": fails[:30], "yt": resp[:60]}
