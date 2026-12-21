@@ -145,7 +145,25 @@ chrome_meta = {"brands": [{"brand": "Chromium", "version": major}, {"brand": "Go
                "fullVersion": full, "platform": "Android", "platformVersion": andv + ".0.0", "architecture": "", "model": "sdk_gphone64_x86_64", "mobile": True}
 wv_meta = dict(chrome_meta, brands=[{"brand": "Chromium", "version": major}, {"brand": "Android WebView", "version": major}, {"brand": "Not_A Brand", "version": "24"}])
 variant("A2_app_default_reload", None)
-variant("B_wv_ua_wv_hints", wv, wv_meta)
-variant("C_stripped_ua_chrome_hints", ua, chrome_meta)
-variant("D_stripped_ua_wv_hints", ua, wv_meta)
+
+def nav_js(tag, url, wait=35):
+    events.clear()
+    call("Runtime.evaluate", {"expression": "location.href=" + json.dumps(url)})
+    drain(wait)
+    probe(tag)
+    sh(f"adb exec-out screencap -p > yt/v_{tag}.png")
+    netinfo(tag)
+
+def nav_cdp(tag, url, wait=35):
+    events.clear()
+    call("Page.navigate", {"url": url})
+    drain(wait)
+    probe(tag)
+    sh(f"adb exec-out screencap -p > yt/v_{tag}.png")
+    netinfo(tag)
+
+nav_js("E_js_to_wikipedia", "https://en.m.wikipedia.org/wiki/Web_browser", 25)
+nav_js("F_js_back_to_youtube", "https://m.youtube.com/watch?v=jNQXAC9IVRw")
+call("Page.navigate", {"url": "https://en.m.wikipedia.org/wiki/Main_Page"}); drain(20)
+nav_cdp("G_cdp_to_youtube", "https://m.youtube.com/watch?v=jNQXAC9IVRw")
 json.dump(results, open(OUT, "w"), indent=1)

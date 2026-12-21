@@ -41,6 +41,11 @@ import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
+/** Sites that get WebView's stock UA (see BrowserTab.wantsStockUa). */
+private val STOCK_UA_SITES = listOf(
+    "youtube.com", "youtu.be", "youtube-nocookie.com", "youtubekids.com", "googlevideo.com"
+)
+
 /**
  * One browser tab: a native Chromium WebView (Android System WebView) that
  * lives as long as the tab, independent of the Flutter platform view that
@@ -88,6 +93,11 @@ class BrowserTab(
     private var usCommandsEmitScheduled = false
     private val usRequests = ConcurrentHashMap<String, HttpURLConnection>()
     @Volatile private var userAgent = ""
+    /**
+     * True while the tab shows a YouTube page: those get WebView's own
+     * user agent (see [STOCK_UA_SITES]) instead of the Chrome-like one.
+     */
+    private var stockUa = false
     private val density: Float
     private val main = Handler(Looper.getMainLooper())
     private val chrome = Chrome()
@@ -599,6 +609,35 @@ class BrowserTab(
         applyUserScripts()
     }
 
+    /**
+     * YouTube plays only for a coherent browser identity. Our Chrome-like
+     * UA (no "; wv" / "Version/4.0") no longer contains WebView's default
+     * UA, so WebView keeps sending `Sec-CH-UA: "Android WebView"` and
+     * blanks every high-entropy client hint (model, platform version, full
+     * version list). The player's attestation sees "Chrome" in the UA,
+     * "Android WebView" in the hints and empty device data, and the stream
+     * is refused ("Video unavailable"). On these sites the tab uses
+     * WebView's stock UA, whose hints match it (like any in-app browser).
+     */
+    private fun wantsStockUa(url: String?): Boolean {
+        if (desktop || url.isNullOrEmpty()) return false
+        val host = try {
+            Uri.parse(url).host
+        } catch (e: Exception) {
+            null
+        }?.lowercase()?.trimEnd('.') ?: return false
+        return STOCK_UA_SITES.any { host == it || host.endsWith(".$it") }
+    }
+
+    /** Switches the UA for [url]'s site; true when it changed. */
+    private fun syncUserAgentFor(url: String?): Boolean {
+        val want = wantsStockUa(url)
+        if (want == stockUa) return false
+        stockUa = want
+        applyUserAgent()
+        return true
+    }
+
     private fun applyUserAgent() {
         val base = try {
             WebSettings.getDefaultUserAgent(activity)
@@ -610,13 +649,15 @@ class BrowserTab(
             desktop ->
                 "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                     "Chrome/$major.0.0.0 Safari/537.36"
+            // Stock WebView UA: keeps UA and client hints consistent.
+            stockUa -> base
             BrowserConfig.antiFingerprint ->
                 "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
                     "Chrome/$major.0.0.0 Mobile Safari/537.36"
             // Plain Chrome UA: without "; wv" sites treat us as a browser.
             else -> base.replace("; wv", "").replace(Regex("Version/\\d+(\\.\\d+)* "), "")
         }
-        webView.settings.userAgentString = ua
+        if (webView.settings.userAgentString != ua) webView.settings.userAgentString = ua
         userAgent = ua
     }
 
@@ -662,6 +703,7 @@ class BrowserTab(
             }
         }
         val uri = Uri.parse(raw)
+        syncUserAgentFor(raw)
         if (uri.scheme == "http" && shouldUpgrade(uri)) {
             pendingHttpFallback = raw
             webView.loadUrl(uri.buildUpon().scheme("https").build().toString())
@@ -674,12 +716,14 @@ class BrowserTab(
     fun loadInsecure(raw: String) {
         Uri.parse(raw).host?.let { Browser.httpExceptions.add(it.lowercase()) }
         pendingHttpFallback = null
+        syncUserAgentFor(raw)
         webView.loadUrl(raw)
     }
 
     fun setDesktop(on: Boolean) {
         if (desktop == on) return
         desktop = on
+        stockUa = wantsStockUa(webView.url)
         applyUserAgent()
         webView.reload()
     }
@@ -827,7 +871,17 @@ class BrowserTab(
                 "http", "https" -> {
                     if (request.isForMainFrame && scheme == "http" && shouldUpgrade(uri)) {
                         pendingHttpFallback = uri.toString()
+                        syncUserAgentFor(uri.toString())
                         view.loadUrl(uri.buildUpon().scheme("https").build().toString())
+                        return true
+                    }
+                    // Entering / leaving YouTube: switch the UA first, then
+                    // load with it (GET navigations only, POST bodies stay).
+                    if (request.isForMainFrame && request.method.equals("GET", true) &&
+                        wantsStockUa(uri.toString()) != stockUa
+                    ) {
+                        syncUserAgentFor(uri.toString())
+                        view.loadUrl(uri.toString())
                         return true
                     }
                     return false
@@ -852,6 +906,11 @@ class BrowserTab(
                 scheduleCommandsEmit()
             }
             Uri.parse(url ?: "").host?.let { pageHost = it.lowercase() }
+            // Back/forward and restored tabs skip shouldOverrideUrlLoading;
+            // WebView reloads this page by itself after a UA change.
+            if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
+                syncUserAgentFor(url)
+            }
             if (BrowserConfig.antiFingerprint &&
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
             ) {
