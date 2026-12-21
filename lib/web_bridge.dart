@@ -101,6 +101,33 @@ class WebBridge {
       (await _call<bool>('removeDownload', {'downloadId': downloadId})) ??
       false;
 
+  // ---- Neon Extensions (Kotlin UserScripts.kt) ----
+
+  /// Downloads + caches a userscript. {ok: bool, version, name, error}.
+  static Future<Map<String, Object?>> usInstall(String id, String url) async {
+    final raw = await _call<Map<Object?, Object?>>(
+        'usInstall', {'scriptId': id, 'url': url});
+    return raw?.map((k, v) => MapEntry('$k', v)) ??
+        {'ok': false, 'error': 'unavailable'};
+  }
+
+  static Future<void> usRemove(String id) =>
+      _call<Object?>('usRemove', {'scriptId': id});
+
+  /// id -> {version, updated} for enabled, downloaded scripts.
+  static Future<Map<String, Map<String, Object?>>> usStatus() async {
+    final raw = await _call<Map<Object?, Object?>>('usStatus');
+    if (raw == null) return {};
+    return {
+      for (final e in raw.entries)
+        if (e.value is Map)
+          '${e.key}': (e.value as Map).map((k, v) => MapEntry('$k', v))
+    };
+  }
+
+  static Future<void> usRun(int tabId, String key) =>
+      _call<Object?>('usRun', {'id': tabId, 'key': key});
+
   static Future<bool> vpnStart() async =>
       (await _call<bool>('vpnStart')) ?? false;
   static Future<void> vpnStop() => _call<Object?>('vpnStop');

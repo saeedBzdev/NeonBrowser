@@ -70,6 +70,19 @@ object Browser {
         Doh.init(act)
         DohProxy.apply()
         Speed.scheduleSpare(act)
+        // Neon Extensions: refresh week-old userscripts in the background.
+        if (BrowserConfig.userScripts.isNotEmpty()) {
+            Thread {
+                try {
+                    Thread.sleep(8000)
+                } catch (e: InterruptedException) {
+                    return@Thread
+                }
+                if (UserScripts.refreshStale(act)) {
+                    main.post { tabs.values.forEach { it.applyUserScripts() } }
+                }
+            }.start()
+        }
         // A private profile left over from a killed process is wiped.
         if (tabs.values.none { it.incognito }) deleteIncognitoProfile()
         val ch = MethodChannel(messenger, CHANNEL)
@@ -358,6 +371,25 @@ object Browser {
                         "prepared" to (VpnService.prepare(act) == null)
                     )
                 )
+                // ---- Neon Extensions ----
+                "usInstall" -> {
+                    val sid = call.argument<String>("scriptId") ?: ""
+                    val url = call.argument<String>("url") ?: ""
+                    Thread {
+                        val r = UserScripts.install(act, sid, url)
+                        main.post { result.success(r) }
+                    }.start()
+                }
+                "usRemove" -> {
+                    UserScripts.remove(act, call.argument<String>("scriptId") ?: "")
+                    result.success(true)
+                }
+                "usStatus" -> result.success(UserScripts.status(act))
+                "usCommands" -> result.success(tab?.commandsList() ?: emptyList<Map<String, String>>())
+                "usRun" -> {
+                    tab?.runCommand(call.argument<String>("key") ?: "")
+                    result.success(null)
+                }
                 // ---- Passwords ----
                 "pwList" -> result.success(Passwords.list(act))
                 "pwReveal" -> result.success(Passwords.reveal(act, credId(call)))

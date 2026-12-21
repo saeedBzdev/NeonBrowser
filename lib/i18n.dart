@@ -388,4 +388,81 @@ class Strings {
   String get passwordsHint => _p(
       'Passwords never leave this phone: no sync, no cloud. They are encrypted with a key kept in Android\'s secure hardware, and viewing or copying one asks for your fingerprint, face or screen lock.',
       'گذرواژه‌ها هرگز از این گوشی خارج نمی‌شوند: بدون همگام‌سازی و بدون فضای ابری. با کلیدی در سخت‌افزار امن اندروید رمزنگاری می‌شوند و دیدن یا کپی کردنشان اثر انگشت، چهره یا قفل صفحه را می‌خواهد.');
+
+  // 1.0.3: Neon Extensions, font
+  String get neonExtensions =>
+      _p('Neon Extensions',
+          'نئون اکستنشن');
+  String get extensionsIntro =>
+      _p('Userscripts from Greasy Fork. A script is downloaded when you switch it on, kept on this device and refreshed weekly.',
+          'اسکریپت‌های کاربری از Greasy Fork. هر اسکریپت با روشن کردنش دانلود می‌شود، روی همین دستگاه می‌ماند و هر هفته به‌روز می‌شود.');
+  String get extensionsWarning =>
+      _p('Extensions are third-party code that runs on the sites listed. Turn on only what you need.',
+          'افزونه‌ها کد شخص ثالث‌اند و روی سایت‌های ذکرشده اجرا می‌شوند. فقط آن‌هایی را که لازم داری روشن کن.');
+  String runsOn(String s) => _f('Runs on: {s}',
+      'اجرا روی: {s}', {'s': s});
+  String get allSites =>
+      _p('All sites',
+          'همه سایت‌ها');
+  String extFailed(String n) => _f('Couldn\'t download {n}. Check your connection and try again.',
+      'دانلود {n} انجام نشد. اتصال را بررسی کن و دوباره امتحان کن.', {'n': n});
+  String extEnabled(String n) => _f('{n} is on. Reload a page to use it.',
+      '{n} روشن شد. برای استفاده صفحه را دوباره بارگذاری کن.', {'n': n});
+  String get extDownloading =>
+      _p('Downloading…',
+          'در حال دانلود…');
+  String get extJsOff =>
+      _p('JavaScript is off in Settings, so extensions can\'t run.',
+          'جاوااسکریپت در تنظیمات خاموش است، پس افزونه‌ها اجرا نمی‌شوند.');
+  String get extensionCommands =>
+      _p('Extension commands',
+          'فرمان‌های افزونه');
+  String get viewOnGreasyFork =>
+      _p('View on Greasy Fork',
+          'مشاهده در Greasy Fork');
+  String get font =>
+      _p('Font',
+          'فونت');
+  String get fontSystem =>
+      _p('System default',
+          'پیش‌فرض سیستم');
+  String get extDescWebLimits =>
+      _p('Unlocks copy, text selection and right-click on sites that block them.',
+          'قفل کپی، انتخاب متن و کلیک راست را در سایت‌هایی که آن را بسته‌اند باز می‌کند.');
+  String get extDescVideo =>
+      _p('Playback speed, picture-in-picture, screenshots and shortcuts for web videos.',
+          'سرعت پخش، تصویر در تصویر، اسکرین‌شات و میان‌برها برای ویدیوهای وب.');
+  String get extSitesVideo =>
+      _p('YouTube, Twitch, Bilibili and other video sites',
+          'یوتیوب، توییچ، بیلیبیلی و دیگر سایت‌های ویدیو');
+  String get extDescAutoPager =>
+      _p('Loads the next page at the bottom as you scroll, so you never tap "Next".',
+          'با اسکرول، صفحه بعد را خودکار به پایین اضافه می‌کند؛ دیگر لازم نیست «بعدی» را بزنی.');
+  String get extDescShortlinks =>
+      _p('Skips link shorteners, countdowns and ad gateways to reach the real link.',
+          'از لینک‌کوتاه‌کن‌ها، شمارش معکوس‌ها و صفحه‌های تبلیغاتی رد می‌شود و به لینک اصلی می‌رسد.');
+  String get extSitesShortlinks =>
+      _p('Link shortener sites',
+          'سایت‌های لینک‌کوتاه‌کن');
+  String get extDescYoutubeAdb =>
+      _p('Removes YouTube ads, including video ads.',
+          'تبلیغات یوتیوب، از جمله تبلیغات ویدیویی، را حذف می‌کند.');
+  String get extDescImages =>
+      _p('Finds every image on a page and saves them one by one or as a ZIP.',
+          'همه تصاویر صفحه را پیدا می‌کند و تک‌تک یا به‌صورت ZIP ذخیره می‌کند.');
+  String get extDescTelegram =>
+      _p('Download photos, videos and voice messages in Telegram Web, even from restricted channels.',
+          'دانلود عکس، ویدیو و پیام صوتی در تلگرام وب، حتی از کانال‌های محدودشده.');
+  String get extDescInstagram =>
+      _p('Adds download buttons to Instagram posts, stories and profile photos.',
+          'به پست‌ها، استوری‌ها و عکس پروفایل اینستاگرام دکمه دانلود اضافه می‌کند.');
+  String get extDescDark =>
+      _p('A dark, easy-on-the-eyes mode for every website.',
+          'حالت تیره و راحت برای چشم، برای همه وب‌سایت‌ها.');
+  String get extDescPlay =>
+      _p('Adds APK download buttons (APKPure, APKMirror…) to Google Play app pages.',
+          'به صفحه برنامه‌ها در گوگل‌پلی دکمه‌های دانلود مستقیم APK (APKPure، APKMirror و…) اضافه می‌کند.');
+  String get extDesktopHint =>
+      _p('Works best with Desktop site on.',
+          'با «نسخه دسکتاپ» بهتر کار می‌کند.');
 }

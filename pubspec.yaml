@@ -1,7 +1,7 @@
 name: neon_browser
 description: "NeonBrowser — a private, iOS 26 Liquid Glass Android browser on the Chromium (Android System WebView) engine (Flutter + Kotlin)."
 publish_to: 'none'
-version: 1.0.2+5
+version: 1.0.3+6
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -29,6 +29,29 @@ flutter:
           weight: 700
         - asset: assets/fonts/Vazirmatn-ExtraBold.ttf
           weight: 800
+    # UI font presets (Settings > Display > Font). Regular + Bold only.
+    # Inter / Roboto: latin subsets (SIL OFL 1.1, assets/fonts/*-OFL.txt).
+    # Sahel / Shabnam: Persian (SIL OFL 1.1, assets/fonts/*-LICENSE.txt).
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: Roboto Neon
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+    - family: Sahel
+      fonts:
+        - asset: assets/fonts/Sahel.ttf
+        - asset: assets/fonts/Sahel-Bold.ttf
+          weight: 700
+    - family: Shabnam
+      fonts:
+        - asset: assets/fonts/Shabnam.ttf
+        - asset: assets/fonts/Shabnam-Bold.ttf
+          weight: 700
     # Home page wordmark (SIL OFL 1.1, assets/fonts/Outfit-OFL.txt).
     - family: Outfit
       fonts:

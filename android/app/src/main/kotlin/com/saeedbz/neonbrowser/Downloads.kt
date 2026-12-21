@@ -151,12 +151,14 @@ object Downloads {
         contentDisposition: String?,
         mimeType: String?,
         cookies: CookieManager?,
-        incognito: Boolean = false
+        incognito: Boolean = false,
+        fileName: String? = null
     ): String? {
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
         ensure(ctx)
         return try {
-            val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val name = fileName?.let { cleanName(it) }?.takeIf { it.isNotEmpty() }
+                ?: URLUtil.guessFileName(url, contentDisposition, mimeType)
             val item = Item(System.currentTimeMillis(), url, name,
                 mimeType?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
                     ?: guessMime(name), userAgent, incognito)
@@ -164,6 +166,42 @@ object Downloads {
             synchronized(items) { items[item.id] = item }
             save(ctx)
             launch(ctx, item)
+            name
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** A file name from a page/userscript, without path parts or odd characters. */
+    private fun cleanName(raw: String): String =
+        raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[\\x00-\\x1f<>:\"|?*]"), "_").trim().take(150)
+
+    /**
+     * Saves bytes the page already has (blob:/data: downloads, GM_download
+     * of blobs) straight into Downloads. Returns the file name or null.
+     */
+    fun saveBytes(ctx: Context, rawName: String, mimeType: String?, bytes: ByteArray, incognito: Boolean): String? {
+        if (bytes.isEmpty()) return null
+        ensure(ctx)
+        return try {
+            val mime = mimeType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+            var name = cleanName(rawName).ifEmpty { "download" }
+            if (!name.contains('.') && mime != null) {
+                MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { name = "$name.$it" }
+            }
+            val item = Item(System.currentTimeMillis(), "data:", name,
+                mime?.takeIf { it != "application/octet-stream" } ?: guessMime(name), null, incognito)
+            val part = partFile(ctx, item)
+            part.writeBytes(bytes)
+            item.dest = publish(ctx, part, item)
+            part.delete()
+            item.done = bytes.size.toLong()
+            item.total = item.done
+            item.status = "done"
+            synchronized(items) { items[item.id] = item }
+            save(ctx)
+            DownloadService.notifyDone(ctx, item, viewIntent(ctx, item))
             name
         } catch (e: Exception) {
             null

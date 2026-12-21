@@ -10,17 +10,23 @@
 
 **English** · [فارسی](#فارسی)
 
-**Version 1.0.0** (build 3)
+**Version 1.0.3** (build 6)
 
 A private Android browser on the **Chromium engine** (Android System WebView), dressed in the same iOS 26 **liquid glass** design as Neon Message and Neon Dialer. Flutter UI + Kotlin native core.
 
 ## Features
 
+### New in 1.0.3
+- **Neon Extensions** (⋯ menu): ten popular Greasy Fork userscripts you can switch on — Remove web limits, HTML5 Video Playing Tools, AutoPager, Bypass All Shortlinks, youtube-adb, Image Downloader, Telegram Media Downloader, Instagram Download Button, Dark Mode and Direct download from Google Play. Each card shows what it does and which sites it runs on; all are off by default. No third-party code ships in the app: a script is downloaded from Greasy Fork when you switch it on (with its `@require` libraries), cached on the device, refreshed weekly and deleted when you switch it off. Scripts run at their `@run-at` time (document-start scripts through `WebViewCompat.addDocumentStartJavaScript`) on the pages their `@match` / `@include` / `@exclude` rules select, with a Greasemonkey/Tampermonkey-compatible API (`GM_*` and `GM.*`: values, `GM_xmlhttpRequest` through the app's network stack, `GM_download` into Downloads, `GM_addStyle`, `GM_openInTab`, `GM_setClipboard`, `GM_notification`, `unsafeWindow`, `window.onurlchange`, menu commands in ⋯ › Extension commands). The bridge is protected by a per-tab secret so pages cannot use it.
+- **Font** setting (Settings › Appearance): System default, Vazirmatn (default), Sahel, Shabnam, Inter or Roboto, previewed in place and applied app-wide instantly (Latin-only fonts fall back to Vazirmatn for Persian).
+- **Smoother scrolling and a faster menu**: the WebView only tells Flutter when the bar should collapse or expand (instead of ~20 messages per second), page progress is sent in 10% steps, page console messages are no longer copied to logcat, the wallpaper and page are kept out of the bar's animation rebuilds, the glass blur is lighter (bar sigma 22 → 17, popups 24 → 12) and the ⋯ menu skips the blur while it animates in. The menu's top button row now fits any screen width (it overflowed on 412 dp phones).
+- `blob:` / `data:` downloads (files a page or script builds itself) are now saved too.
+
 ### Browsing
 - **Glass top bar**: `[home] [address pill] [tabs] [⋯]`. The pill itself shows page loading: a soft translucent green fill grows from start to end (RTL aware) and fades out when the page is done.
 - **Collapses on scroll** like Safari on iOS 26: scroll down and the bar shrinks to a small pill with just the domain; scroll up or tap it and it springs back. The page slides under it (no WebView resize per frame).
 - **Home page**: a compact glass **Privacy report** card in the top-left corner (all-time trackers blocked, tap for details), a large “Neon Browser” wordmark (Outfit, OFL), the search box and shortcut tiles (Google, YouTube, Wikipedia, GitHub, X, Instagram, Reddit, ChatGPT — add, edit, remove). Tapping the search box springs it up into the top bar and opens the keyboard. Background picker: three bundled wallpapers (soft grey — the default —, aurora, liquid dark) or a photo from the gallery. The Home button shows it over the current page; Back returns to the page.
-- **Overflow menu** with a Chrome-style row of round glass buttons: Back, Forward (greyed out when not possible), Bookmark star (filled when bookmarked), Downloads, Reload/Stop.
+- **Overflow menu** with a Chrome-style row of round buttons: Back, Forward (greyed out when not possible), Bookmark star (filled when bookmarked), Page below bar, Downloads, Reload/Stop.
 - Setting **On app launch**: show the last tab or the home page. Open tabs (URL + title) are restored across restarts; private tabs never are.
 - Address bar takes a URL or a search; search engine: **DuckDuckGo** (default), Google, Brave Search, Startpage. Local suggestions from history and bookmarks (nothing is sent while typing). Lock icon, reload / stop.
 - **Tabs and private tabs** with a glass tab-switcher grid (page snapshots, Tabs / Private switch). Private tabs use a separate WebView profile (Android WebView multi-profile) that is deleted when the last private tab closes.
@@ -47,10 +53,10 @@ A private Android browser on the **Chromium engine** (Android System WebView), d
 - Liquid glass everywhere (`Glass`, `GlassChrome`, liquid glass painter, glass menus, sheets and alerts — the shared Neon UI kit). Three skins: Liquid Glass, Minimal, Neon. Wallpapers (soft grey — default —, aurora and liquid dark images, iOS 26, white, grey, dark, aurora, your own photo), dark / light / system theme, accent colors, glass intensity.
 - **Dark mode for websites** (Chromium algorithmic darkening, needs a recent WebView).
 - **Web DevTools**: remote debugging (`chrome://inspect`) and an in-page console (Eruda) from the menu.
-- **12 languages**: English (default), Persian, Arabic (both RTL), Turkish, German, French, Spanish, Russian, Chinese (Simplified), Hindi, Portuguese, Japanese. Vazirmatn font.
+- **12 languages**: English (default), Persian, Arabic (both RTL), Turkish, German, French, Spanish, Russian, Chinese (Simplified), Hindi, Portuguese, Japanese. Vazirmatn font by default, five other presets.
 
 ### Not possible with a WebView app
-Chrome extensions / Manifest V2, turning off JIT, site-isolation control and Google account sync need a full Chromium fork and are not part of this app.
+Chrome extensions / Manifest V2 (userscripts are supported through Neon Extensions instead), turning off JIT, site-isolation control and Google account sync need a full Chromium fork and are not part of this app.
 
 ## Build
 GitHub Actions builds a release arm64 APK (debug-signed) on every push to `main`; download the `neon-browser-apk` artifact from the run.
@@ -62,7 +68,7 @@ flutter build apk --release --target-platform android-arm64
 
 Package: `com.saeedbz.neonbrowser` · min Android 7.0 (API 24).
 
-Wordmark font: [Outfit](https://github.com/Outfitio/Outfit-Fonts) (SIL OFL 1.1, `assets/fonts/Outfit-OFL.txt`). Wallpapers in `assets/wallpapers/` are generated for this app.
+Wordmark font: [Outfit](https://github.com/Outfitio/Outfit-Fonts) (SIL OFL 1.1, `assets/fonts/Outfit-OFL.txt`). UI fonts: Vazirmatn, [Sahel](https://github.com/rastikerdar/sahel-font) and [Shabnam](https://github.com/rastikerdar/shabnam-font) (SIL OFL 1.1), [Inter](https://github.com/rsms/inter) and [Roboto](https://github.com/googlefonts/roboto-3-classic) (SIL OFL 1.1, Latin subsets via Fontsource); license texts in `assets/fonts/`. Neon Extensions are third-party userscripts under their authors' own licenses; they are downloaded from Greasy Fork on the user's device and are not part of this repository. Wallpapers in `assets/wallpapers/` are generated for this app.
 
 Tracker list: [EasyList / EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.0), domain-only rules, in `android/app/src/main/assets/blocklist.txt`.
 
@@ -73,6 +79,12 @@ Tracker list: [EasyList / EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.
 ## فارسی
 
 مرورگری خصوصی برای اندروید روی **موتور کرومیوم** (Android System WebView)، با همان طراحی **شیشه مایع** iOS 26 که در نئون مسیج و نئون دایلر هست. رابط کاربری با Flutter و هسته بومی با Kotlin.
+
+### تازه‌های نسخه ۱.۰.۳
+- **نئون اکستنشن** (در منوی ⋯): ده اسکریپت کاربری محبوب Greasy Fork که می‌توانی روشنشان کنی — Remove web limits، HTML5 Video Playing Tools، AutoPager، Bypass All Shortlinks، youtube-adb، Image Downloader، Telegram Media Downloader، Instagram Download Button، Dark Mode و Direct download from Google Play. هر کارت کار اسکریپت و سایت‌هایی را که رویشان اجرا می‌شود نشان می‌دهد؛ همه به‌طور پیش‌فرض خاموش‌اند. هیچ کد شخص ثالثی همراه برنامه نیست: اسکریپت با روشن کردن از Greasy Fork دانلود می‌شود، روی گوشی می‌ماند، هر هفته به‌روز می‌شود و با خاموش کردن پاک می‌شود. رابط سازگار با Tampermonkey (GM_* و GM.*) با یک کلید مخفی برای هر زبانه محافظت می‌شود.
+- تنظیم **فونت** (تنظیمات › ظاهر): پیش‌فرض سیستم، وزیرمتن (پیش‌فرض)، ساحل، شبنم، Inter یا Roboto — فوری در کل برنامه.
+- **اسکرول روان‌تر و منوی سریع‌تر**: پیام‌های کمتر بین WebView و Flutter، بلور سبک‌تر، منوی ⋯ بدون بلور در حین باز شدن؛ ردیف دکمه‌های بالای منو حالا در هر عرض صفحه جا می‌شود.
+- دانلود فایل‌های `blob:` و `data:` هم ذخیره می‌شود.
 
 ### امکانات مرور
 - **نوار شیشه‌ای بالا**: خانه، نوار آدرس، زبانه‌ها و منو. خود نوار آدرس پیشرفت بارگذاری را با یک پرشدگی سبز ملایم نشان می‌دهد.
@@ -104,7 +116,7 @@ Tracker list: [EasyList / EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.
 ### ظاهر
 - شیشه مایع در همه‌جا، سه پوسته (شیشه مایع، مینیمال، نئون)، پس‌زمینه‌ها، حالت تیره/روشن، رنگ اصلی و شدت شیشه.
 - **حالت تیره برای سایت‌ها**، **ابزار توسعه وب** (اشکال‌زدایی از راه دور و کنسول Eruda).
-- ۱۲ زبان (انگلیسی پیش‌فرض، فارسی و عربی راست‌به‌چپ، ترکی، آلمانی، فرانسوی، اسپانیایی، روسی، چینی، هندی، پرتغالی، ژاپنی)، فونت وزیرمتن.
+- ۱۲ زبان (انگلیسی پیش‌فرض، فارسی و عربی راست‌به‌چپ، ترکی، آلمانی، فرانسوی، اسپانیایی، روسی، چینی، هندی، پرتغالی، ژاپنی)، فونت وزیرمتن و پنج فونت دیگر.
 
 ### غیرممکن در مرورگر مبتنی بر WebView
 افزونه‌های کروم / Manifest V2، خاموش کردن JIT، کنترل ایزوله‌سازی سایت‌ها و همگام‌سازی حساب گوگل به یک نسخه کامل از کرومیوم نیاز دارند و در این برنامه نیستند.

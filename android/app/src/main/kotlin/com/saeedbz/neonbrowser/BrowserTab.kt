@@ -1,6 +1,9 @@
 package com.saeedbz.neonbrowser
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
@@ -12,6 +15,8 @@ import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
+import android.util.Base64
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
@@ -31,6 +36,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One browser tab: a native Chromium WebView (Android System WebView) that
@@ -61,6 +70,24 @@ class BrowserTab(
     private var fingerprintScript: ScriptHandler? = null
     private var scrollAcc = 0f
     private var lastScrollEmit = 0L
+    /** Last dock direction sent to Dart: 1 collapse, -1 expand, 0 top, 2 unknown. */
+    private var scrollDir = 2
+    private var lastProgress = -1
+
+    // ---- Neon Extensions (userscripts) ----
+    /** Secret shared only with this tab's injected userscript wrappers. */
+    private val usToken = randomHex(16)
+    /** Random names: the bridge object and the per-frame callback hub. */
+    private val usBridgeName = "__neon_" + randomHex(5)
+    private val usHubName = "__neonH_" + randomHex(5)
+    private val usHandlers = ArrayList<ScriptHandler>()
+    /** Old WebViews without document-start scripts: injected on page finish. */
+    private var usFallback: List<String> = emptyList()
+    /** Userscript menu commands of the current page (key -> label). */
+    private val usCommands = LinkedHashMap<String, String>()
+    private var usCommandsEmitScheduled = false
+    private val usRequests = ConcurrentHashMap<String, HttpURLConnection>()
+    @Volatile private var userAgent = ""
     private val density: Float
     private val main = Handler(Looper.getMainLooper())
     private val chrome = Chrome()
@@ -115,6 +142,10 @@ class BrowserTab(
         webView.webChromeClient = chrome
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             activity.askNotificationPermission()
+            if (url.startsWith("blob:") || url.startsWith("data:")) {
+                saveInPage(url, URLUtilName.guess(url, contentDisposition, mimeType))
+                return@setDownloadListener
+            }
             val name = Downloads.start(activity, url, userAgent, contentDisposition, mimeType, cookieManager, incognito)
             if (name != null) {
                 Browser.emit("download", id, mapOf("name" to name))
@@ -129,6 +160,344 @@ class BrowserTab(
         }
         applyAntiFingerprint()
         webView.addJavascriptInterface(PwBridge(), "__neonPw")
+        webView.addJavascriptInterface(UsBridge(), usBridgeName)
+        applyUserScripts()
+    }
+
+    // ---- Neon Extensions (see UserScripts.kt / Scripts.US_PRELUDE) ----
+
+    /** (Re-)registers the enabled userscripts for every new document. */
+    fun applyUserScripts() {
+        usHandlers.forEach {
+            try {
+                it.remove()
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
+        usHandlers.clear()
+        usFallback = emptyList()
+        if (!BrowserConfig.javascript) return
+        val scripts = UserScripts.active(activity)
+        if (scripts.isEmpty()) return
+        val wrapped = scripts.map { UserScripts.wrap(it, usBridgeName, usToken, usHubName) }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            for (code in wrapped) {
+                try {
+                    usHandlers.add(WebViewCompat.addDocumentStartJavaScript(webView, code, setOf("*")))
+                } catch (e: Exception) {
+                    // Skipped; the others still run.
+                }
+            }
+        } else {
+            usFallback = wrapped
+        }
+    }
+
+    /** Userscript menu commands on the current page, for the ⋯ menu. */
+    fun commandsList(): List<Map<String, String>> =
+        usCommands.map { mapOf("key" to it.key, "name" to it.value) }
+
+    fun runCommand(key: String) {
+        webView.evaluateJavascript(
+            "(function(h,k){var f=window[h];if(f)f.cmd(k);})(" +
+                org.json.JSONObject.quote(usHubName) + "," + org.json.JSONObject.quote(key) + ")",
+            null
+        )
+    }
+
+    private fun scheduleCommandsEmit() {
+        if (usCommandsEmitScheduled) return
+        usCommandsEmitScheduled = true
+        main.postDelayed({
+            usCommandsEmitScheduled = false
+            Browser.emit("usCommands", id, mapOf("commands" to commandsList()))
+        }, 300)
+    }
+
+    /** blob:/data: download: read it in the page and save it natively. */
+    private fun saveInPage(url: String, name: String) {
+        if (url.startsWith("data:")) {
+            Thread {
+                val ok = saveDataUrl(url, name)
+                main.post {
+                    if (ok != null) Browser.emit("download", id, mapOf("name" to ok))
+                    else Browser.emit("downloadFailed", id, mapOf("url" to ""))
+                }
+            }.start()
+            return
+        }
+        webView.evaluateJavascript(
+            Scripts.blobSave(
+                org.json.JSONObject.quote(url), org.json.JSONObject.quote(usBridgeName),
+                org.json.JSONObject.quote(usToken), org.json.JSONObject.quote(name)
+            ),
+            null
+        )
+    }
+
+    private fun saveDataUrl(url: String, name: String): String? {
+        return try {
+            val comma = url.indexOf(',')
+            if (comma < 0) return null
+            val head = url.substring(5, comma)
+            val mime = head.substringBefore(';').ifEmpty { "application/octet-stream" }
+            val body = url.substring(comma + 1)
+            val bytes = if (head.contains(";base64")) Base64.decode(body, Base64.DEFAULT)
+            else Uri.decode(body).toByteArray()
+            Downloads.saveBytes(activity, name, mime, bytes, incognito)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun httpRequest(rid: String, req: org.json.JSONObject) {
+        val out = org.json.JSONObject()
+        var conn: HttpURLConnection? = null
+        try {
+            var url = req.optString("url")
+            val method = req.optString("method", "GET").uppercase()
+            val binary = req.optBoolean("binary")
+            val timeout = req.optInt("timeout", 0).let { if (it <= 0) 30_000 else it.coerceIn(1_000, 120_000) }
+            val headers = req.optJSONObject("headers")
+            val body: ByteArray? = when {
+                req.has("dataB64") -> Base64.decode(req.optString("dataB64"), Base64.DEFAULT)
+                req.has("data") -> req.optString("data").toByteArray(Charsets.UTF_8)
+                else -> null
+            }
+            var redirects = 0
+            while (true) {
+                if (!url.startsWith("http://") && !url.startsWith("https://")) throw java.io.IOException("bad url")
+                val c = URL(url).openConnection() as HttpURLConnection
+                conn = c
+                usRequests[rid] = c
+                c.instanceFollowRedirects = false
+                c.connectTimeout = timeout
+                c.readTimeout = timeout
+                c.requestMethod = method
+                var hasCookie = false
+                var hasUa = false
+                if (headers != null) {
+                    val it = headers.keys()
+                    while (it.hasNext()) {
+                        val k = it.next()
+                        val lk = k.lowercase()
+                        if (lk == "host" || lk == "content-length" || lk == "connection") continue
+                        if (lk == "cookie") hasCookie = true
+                        if (lk == "user-agent") hasUa = true
+                        c.setRequestProperty(k, headers.optString(k))
+                    }
+                }
+                if (!hasUa && userAgent.isNotEmpty()) c.setRequestProperty("User-Agent", userAgent)
+                if (!hasCookie && !req.optBoolean("anonymous")) {
+                    cookieManager?.getCookie(url)?.takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("Cookie", it) }
+                }
+                val user = req.optString("user")
+                if (user.isNotEmpty()) {
+                    val token = Base64.encodeToString(
+                        "$user:${req.optString("password")}".toByteArray(), Base64.NO_WRAP
+                    )
+                    c.setRequestProperty("Authorization", "Basic $token")
+                }
+                if (body != null && method != "GET" && method != "HEAD") {
+                    c.doOutput = true
+                    c.setFixedLengthStreamingMode(body.size)
+                    c.outputStream.use { it.write(body) }
+                }
+                val code = c.responseCode
+                val loc = c.getHeaderField("Location")
+                if (code in 300..399 && !loc.isNullOrEmpty() && redirects < 8) {
+                    url = URL(URL(url), loc).toString()
+                    redirects++
+                    c.disconnect()
+                    continue
+                }
+                val stream = (if (code >= 400) c.errorStream else c.inputStream)
+                val bytes = stream?.use { input ->
+                    val buf = ByteArrayOutputStream()
+                    val chunk = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = input.read(chunk)
+                        if (n < 0) break
+                        buf.write(chunk, 0, n)
+                        if (buf.size() > 40 * 1024 * 1024) throw java.io.IOException("response too large")
+                    }
+                    buf.toByteArray()
+                } ?: ByteArray(0)
+                val sb = StringBuilder()
+                c.headerFields.forEach { (k, v) ->
+                    if (k != null) v.forEach { sb.append(k.lowercase()).append(": ").append(it).append("\r\n") }
+                }
+                val type = c.contentType ?: ""
+                out.put("status", code).put("statusText", c.responseMessage ?: "")
+                    .put("finalUrl", url).put("headers", sb.toString()).put("type", type)
+                    .put("size", bytes.size)
+                if (binary) {
+                    out.put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                } else {
+                    val mime = req.optString("mime").ifEmpty { type }
+                    val cs = Regex("charset=([\\w-]+)", RegexOption.IGNORE_CASE).find(mime)?.groupValues?.get(1)
+                    val charset = try {
+                        if (cs != null) charset(cs) else Charsets.UTF_8
+                    } catch (e: Exception) {
+                        Charsets.UTF_8
+                    }
+                    out.put("text", String(bytes, charset))
+                }
+                break
+            }
+        } catch (e: java.net.SocketTimeoutException) {
+            out.put("error", "timeout").put("timeout", true)
+        } catch (e: Exception) {
+            out.put("error", e.message ?: e.javaClass.simpleName)
+        } finally {
+            usRequests.remove(rid)
+            try { conn?.disconnect() } catch (e: Exception) { /* ignore */ }
+        }
+        val js = "(function(h){var f=window[h];if(f)f(" + org.json.JSONObject.quote(rid) + "," +
+            out.toString() + ");})(" + org.json.JSONObject.quote(usHubName) + ")"
+        main.post { webView.evaluateJavascript(js, null) }
+    }
+
+    /** JavaScript side of the GM_* layer; every call carries the tab token. */
+    private inner class UsBridge {
+        private fun ok(t: String?) = t == usToken
+        private val values get() =
+            activity.getSharedPreferences("neon_us_values", Context.MODE_PRIVATE)
+        private fun vkey(sid: String, key: String) = sid + "\u0000" + key
+
+        @JavascriptInterface
+        fun getValue(t: String?, sid: String?, key: String?): String? {
+            if (!ok(t) || sid == null || key == null) return null
+            return values.getString(vkey(sid, key), null)
+        }
+
+        @JavascriptInterface
+        fun setValue(t: String?, sid: String?, key: String?, json: String?) {
+            if (!ok(t) || sid == null || key == null || json == null) return
+            if (json.length > 2 * 1024 * 1024) return
+            values.edit().putString(vkey(sid, key), json).apply()
+        }
+
+        @JavascriptInterface
+        fun deleteValue(t: String?, sid: String?, key: String?) {
+            if (!ok(t) || sid == null || key == null) return
+            values.edit().remove(vkey(sid, key)).apply()
+        }
+
+        @JavascriptInterface
+        fun listValues(t: String?, sid: String?): String {
+            if (!ok(t) || sid == null) return "[]"
+            val prefix = sid + "\u0000"
+            val arr = org.json.JSONArray()
+            values.all.keys.filter { it.startsWith(prefix) }.forEach { arr.put(it.substring(prefix.length)) }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun xhr(t: String?, rid: String?, json: String?): Boolean {
+            if (!ok(t) || rid == null || json == null) return false
+            val req = try {
+                org.json.JSONObject(json)
+            } catch (e: Exception) {
+                return false
+            }
+            val url = req.optString("url")
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+            UserScripts.io.execute { httpRequest(rid, req) }
+            return true
+        }
+
+        @JavascriptInterface
+        fun abort(t: String?, rid: String?) {
+            if (!ok(t) || rid == null) return
+            usRequests.remove(rid)?.let { c -> UserScripts.io.execute { try { c.disconnect() } catch (e: Exception) { /* ignore */ } } }
+        }
+
+        @JavascriptInterface
+        fun download(t: String?, url: String?, name: String?): Boolean {
+            if (!ok(t) || url == null) return false
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+            main.post {
+                activity.askNotificationPermission()
+                val saved = Downloads.start(
+                    activity, url, userAgent, null, null, cookieManager, incognito,
+                    fileName = name?.takeIf { it.isNotBlank() }
+                )
+                if (saved != null) Browser.emit("download", id, mapOf("name" to saved))
+                else Browser.emit("downloadFailed", id, mapOf("url" to url))
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun saveData(t: String?, name: String?, mime: String?, b64: String?): Boolean {
+            if (!ok(t)) return false
+            if (b64.isNullOrEmpty()) {
+                main.post { Browser.emit("downloadFailed", id, mapOf("url" to "")) }
+                return false
+            }
+            val bytes = try {
+                Base64.decode(b64, Base64.DEFAULT)
+            } catch (e: Exception) {
+                return false
+            }
+            val n = name?.takeIf { it.isNotBlank() } ?: URLUtilName.guess("", null, mime)
+            UserScripts.io.execute {
+                val saved = Downloads.saveBytes(activity, n, mime, bytes, incognito)
+                main.post {
+                    activity.askNotificationPermission()
+                    if (saved != null) Browser.emit("download", id, mapOf("name" to saved))
+                    else Browser.emit("downloadFailed", id, mapOf("url" to ""))
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun openTab(t: String?, url: String?, background: Boolean) {
+            if (!ok(t) || url == null) return
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return
+            main.post {
+                Browser.emit("usOpenTab", id, mapOf("url" to url, "background" to background, "incognito" to incognito))
+            }
+        }
+
+        @JavascriptInterface
+        fun clipboard(t: String?, text: String?) {
+            if (!ok(t) || text == null) return
+            main.post {
+                try {
+                    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("NeonBrowser", text))
+                } catch (e: Exception) {
+                    // ignore
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun notify(t: String?, text: String?) {
+            if (!ok(t) || text.isNullOrBlank()) return
+            main.post { Browser.emit("usNotice", id, mapOf("text" to text.take(300))) }
+        }
+
+        @JavascriptInterface
+        fun menu(t: String?, key: String?, name: String?) {
+            if (!ok(t) || key == null || name == null) return
+            main.post {
+                if (usCommands.size < 40) usCommands[key] = name.take(80)
+                scheduleCommandsEmit()
+            }
+        }
+
+        @JavascriptInterface
+        fun menuRemove(t: String?, key: String?) {
+            if (!ok(t) || key == null) return
+            main.post {
+                if (usCommands.remove(key) != null) scheduleCommandsEmit()
+            }
+        }
     }
 
     // ---- Passwords (see Passwords.kt / Scripts.PASSWORD_WATCH) ----
@@ -227,6 +596,7 @@ class BrowserTab(
             // ignore
         }
         applyAntiFingerprint()
+        applyUserScripts()
     }
 
     private fun applyUserAgent() {
@@ -247,6 +617,7 @@ class BrowserTab(
             else -> base.replace("; wv", "").replace(Regex("Version/\\d+(\\.\\d+)* "), "")
         }
         webView.settings.userAgentString = ua
+        userAgent = ua
     }
 
     private fun applyDarkening() {
@@ -353,6 +724,8 @@ class BrowserTab(
 
     fun destroy() {
         detach()
+        usRequests.values.forEach { c -> UserScripts.io.execute { try { c.disconnect() } catch (e: Exception) { /* ignore */ } } }
+        usRequests.clear()
         try {
             webView.stopLoading()
             webView.webChromeClient = null
@@ -383,15 +756,35 @@ class BrowserTab(
         }
     }
 
+    /**
+     * Perf (1.0.3): Dart only needs to know when the dock should collapse
+     * or expand, so the direction logic runs here and an event is sent
+     * only when it changes (or at most every 250 ms while it holds),
+     * instead of ~20 channel messages per second of scrolling.
+     */
     private fun onScroll(y: Int, dy: Int) {
-        scrollAcc += dy / density
-        val now = SystemClock.uptimeMillis()
-        if (now - lastScrollEmit >= 48 || y == 0) {
-            lastScrollEmit = now
-            val d = scrollAcc
+        val yDp = y / density
+        if (yDp <= 2f) {
             scrollAcc = 0f
-            Browser.emit("scroll", id, mapOf("y" to (y / density).toDouble(), "dy" to d.toDouble()))
+            if (scrollDir != 0) {
+                scrollDir = 0
+                Browser.emit("scroll", id, mapOf("y" to yDp.toDouble(), "dy" to 0.0))
+            }
+            return
         }
+        if (dy == 0) return
+        val d = dy / density
+        scrollAcc = if ((d > 0) == (scrollAcc > 0)) scrollAcc + d else d
+        val dir = when {
+            scrollAcc > 28f -> 1
+            scrollAcc < -28f -> -1
+            else -> return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (dir == scrollDir && now - lastScrollEmit < 250) return
+        scrollDir = dir
+        lastScrollEmit = now
+        Browser.emit("scroll", id, mapOf("y" to yDp.toDouble(), "dy" to scrollAcc.toDouble()))
     }
 
     private fun onLongPress(): Boolean {
@@ -452,6 +845,12 @@ class BrowserTab(
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             offerPending()
             filledThisPage = false
+            scrollDir = 2
+            lastProgress = -1
+            if (usCommands.isNotEmpty()) {
+                usCommands.clear()
+                scheduleCommandsEmit()
+            }
             Uri.parse(url ?: "").host?.let { pageHost = it.lowercase() }
             if (BrowserConfig.antiFingerprint &&
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -467,6 +866,9 @@ class BrowserTab(
                 view.evaluateJavascript(Scripts.PASSWORD_WATCH, null)
             }
             Browser.emit("finished", id, state() + mapOf("url" to (url ?: "")))
+            if (usFallback.isNotEmpty() && BrowserConfig.javascript) {
+                usFallback.forEach { view.evaluateJavascript(it, null) }
+            }
             checkFits(view)
             view.postDelayed({ checkFits(view) }, 800)
         }
@@ -542,8 +944,18 @@ class BrowserTab(
         private var customCallback: CustomViewCallback? = null
 
         override fun onProgressChanged(view: WebView, newProgress: Int) {
+            // Perf: only steps of 10% (and 100) cross the channel; the pill's
+            // fill animates smoothly in between.
+            if (newProgress == lastProgress) return
+            if (newProgress < 100 && lastProgress >= 0 && newProgress > lastProgress &&
+                newProgress - lastProgress < 10
+            ) return
+            lastProgress = newProgress
             Browser.emit("progress", id, mapOf("progress" to newProgress))
         }
+
+        /** Perf: don't mirror every page console message into logcat. */
+        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
 
         override fun onReceivedTitle(view: WebView, title: String?) {
             Browser.emit("title", id, mapOf("title" to (title ?: ""), "url" to (view.url ?: "")))
@@ -595,4 +1007,25 @@ class BrowserTab(
     }
 
     fun exitFullscreen(): Boolean = chrome.exitFullscreen()
+}
+
+private val secureRandom = SecureRandom()
+
+private fun randomHex(bytes: Int): String {
+    val b = ByteArray(bytes)
+    secureRandom.nextBytes(b)
+    return b.joinToString("") { "%02x".format(it) }
+}
+
+/** File names for blob:/data: downloads. */
+object URLUtilName {
+    fun guess(url: String, contentDisposition: String?, mime: String?): String {
+        val m = mime?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() && it != "application/octet-stream" }
+        val ext = m?.let { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+        if (!contentDisposition.isNullOrEmpty() && url.startsWith("http")) {
+            return android.webkit.URLUtil.guessFileName(url, contentDisposition, m)
+        }
+        val base = "download-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        return if (ext != null) "$base.$ext" else base
+    }
 }

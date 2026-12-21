@@ -22,6 +22,7 @@ part 'pages.dart';
 part 'settings_page.dart';
 part 'home_page.dart';
 part 'passwords_page.dart';
+part 'extensions_page.dart';
 
 /// NeonBrowser — a private Android browser on the Chromium engine
 /// (Android System WebView), dressed like the other Neon apps: iOS 26
@@ -146,6 +147,28 @@ class DohProvider {
   }
 }
 
+/// App UI font presets (Settings > Display > Font). Latin-only fonts fall
+/// back to Vazirmatn for Persian / Arabic glyphs.
+class UiFont {
+  final String id;
+  final String name;
+  final String? family; // null = the system font
+  final List<String>? fallback;
+  const UiFont(this.id, this.name, this.family, [this.fallback]);
+
+  static const all = [
+    UiFont('system', '', null),
+    UiFont('vazirmatn', 'Vazirmatn', 'Vazirmatn'),
+    UiFont('sahel', 'Sahel', 'Sahel'),
+    UiFont('shabnam', 'Shabnam', 'Shabnam'),
+    UiFont('inter', 'Inter', 'Inter', ['Vazirmatn']),
+    UiFont('roboto', 'Roboto', 'Roboto Neon', ['Vazirmatn']),
+  ];
+
+  static UiFont byId(String id) =>
+      all.firstWhere((f) => f.id == id, orElse: () => all[1]);
+}
+
 /// A home page shortcut tile.
 class Shortcut {
   final String title;
@@ -175,6 +198,7 @@ class AppSettings extends ChangeNotifier {
   String wallpaper = 'img_grey'; // neutral grey liquid glass
   String wallpaperPath = '';
   int skin = 0; // 0 Liquid Glass, 1 Minimal, 2 Neon
+  String uiFont = 'vazirmatn'; // see UiFont.all
 
   // --- Search ---
   String searchEngine = 'ddg';
@@ -197,6 +221,10 @@ class AppSettings extends ChangeNotifier {
   String dohCustom = '';
   bool savePasswords = true;
   bool speedMode = true;
+
+  /// Neon Extensions (userscripts) switched on, by catalog id. Mirrored in
+  /// Kotlin BrowserConfig.userScripts.
+  Set<String> userScripts = {};
 
   // --- Start-up & home page ---
   String onLaunch = 'last'; // last | home
@@ -259,6 +287,7 @@ class AppSettings extends ChangeNotifier {
     if (wallpaper == 'custom' && wallpaperPath.isEmpty) wallpaper = 'img_grey';
     skin = ((m['skin'] as num?)?.toInt() ?? skin).clamp(0, 2);
     Skin.id = skin;
+    uiFont = UiFont.byId((m['uiFont'] as String?) ?? uiFont).id;
     searchEngine = (m['searchEngine'] as String?) ?? searchEngine;
     suggestions = (m['suggestions'] as bool?) ?? suggestions;
     blockTrackers = (m['blockTrackers'] as bool?) ?? blockTrackers;
@@ -278,6 +307,7 @@ class AppSettings extends ChangeNotifier {
     dohCustom = (m['dohCustom'] as String?) ?? dohCustom;
     savePasswords = (m['savePasswords'] as bool?) ?? savePasswords;
     speedMode = (m['speedMode'] as bool?) ?? speedMode;
+    userScripts = decodeStringList(m['userScriptsEnabled']).toSet();
     onLaunch = (m['onLaunch'] as String?) ?? onLaunch;
     final rawShortcuts = m['shortcuts'];
     if (rawShortcuts is String && rawShortcuts.isNotEmpty) {
@@ -328,6 +358,17 @@ class AppSettings extends ChangeNotifier {
     setAccent(skinAccents[v % skinAccents.length]);
     if (v == 2 && wallpaper != 'custom') setWallpaper('aurora');
     if (prev == 2 && v != 2 && wallpaper == 'aurora') setWallpaper('img_grey');
+  }
+
+  void setUiFont(String id) => _set('uiFont', id, () => uiFont = id);
+  UiFont get font => UiFont.byId(uiFont);
+
+  void setUserScript(String id, bool on) {
+    final next = {...userScripts};
+    on ? next.add(id) : next.remove(id);
+    _set('userScriptsEnabled', jsonEncode(next.toList()),
+        () => userScripts = next,
+        native: true);
   }
 
   void setSearchEngine(String id) =>
@@ -436,6 +477,8 @@ class BrowserTab {
   /// the page underneath so Back returns to it.
   bool home = false;
   Uint8List? thumb;
+  /// Userscript menu commands on the current page ({key, name}).
+  List<Map<String, String>> usCommands = const [];
 
   BrowserTab(
       {required this.id,
@@ -707,6 +750,16 @@ class BrowserStore extends ChangeNotifier {
     }
 
     switch (type) {
+      case 'usCommands':
+        if (tab == null) return;
+        final raw = e['commands'];
+        tab.usCommands = raw is List
+            ? [
+                for (final c in raw.whereType<Map<Object?, Object?>>())
+                  {'key': '${c['key'] ?? ''}', 'name': '${c['name'] ?? ''}'}
+              ]
+            : const [];
+        return;
       case 'started':
         if (tab == null) return;
         final oldHost = tab.host;
@@ -735,8 +788,12 @@ class BrowserStore extends ChangeNotifier {
         notifyListeners();
       case 'progress':
         if (tab == null) return;
-        tab.progress = (e['progress'] as num?)?.toInt() ?? 100;
-        tab.loading = tab.progress < 100;
+        // Perf: Kotlin already sends only 10% steps; skip no-op updates so
+        // the browser screen doesn't rebuild for nothing.
+        final p = (e['progress'] as num?)?.toInt() ?? 100;
+        if (p == tab.progress && tab.loading == p < 100) return;
+        tab.progress = p;
+        tab.loading = p < 100;
         notifyListeners();
       case 'title':
         if (tab == null) return;
@@ -811,13 +868,15 @@ class _NeonBrowserAppState extends State<NeonBrowserApp>
   }
 
   ThemeData _theme(Brightness b) {
-    final key = '${settings.accent.toARGB32()}|$b';
+    final font = settings.font;
+    final key = '${settings.accent.toARGB32()}|$b|${font.id}';
     return _themeCache.putIfAbsent(
         key,
         () => ThemeData(
               useMaterial3: true,
               brightness: b,
-              fontFamily: 'Vazirmatn',
+              fontFamily: font.family,
+              fontFamilyFallback: font.fallback,
               colorScheme: ColorScheme.fromSeed(
                   seedColor: settings.accent, brightness: b),
               scaffoldBackgroundColor: Colors.transparent,

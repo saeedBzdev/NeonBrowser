@@ -383,6 +383,10 @@ class GlassChrome extends StatelessWidget {
   /// false: same 3D glass look without its own BackdropFilter (tiles that
   /// already sit on a blurred glass panel).
   final bool backdrop;
+  /// false: keep the BackdropFilter in the tree but skip the blur pass
+  /// (popups while they animate in), so switching it on later doesn't
+  /// rebuild the content.
+  final bool blurEnabled;
 
   const GlassChrome({
     super.key,
@@ -394,24 +398,31 @@ class GlassChrome extends StatelessWidget {
     this.fill,
     this.sigma,
     this.backdrop = true,
+    this.blurEnabled = true,
   });
 
   /// Blur cap: beyond ~24 the extra blur is barely visible but the cost
   /// (kernel size) keeps growing.
   static const double maxSigma = 24;
 
-  static ui.ImageFilter? _cachedFilter;
-  static double _cachedSigma = -1, _cachedSat = -1;
+  /// 1.0.3: popups, sheets and alerts open over the live WebView, whose
+  /// texture changes every frame, so their blur is re-run every frame.
+  /// Half the old sigma (24) halves that cost; the higher-opacity popup
+  /// fill keeps the frosted look.
+  static const double popupSigma = 12;
+
+  static final _filters = <int, ui.ImageFilter>{};
 
   /// One filter object per (sigma, saturation): identical filters are what
-  /// lets the BackdropGroup collapse all chrome into one blur pass.
+  /// lets the BackdropGroup collapse all chrome into one blur pass. (1.0.3:
+  /// a small map instead of a single slot, so bar chrome and popups don't
+  /// keep evicting each other and allocating new filters every build.)
   static ui.ImageFilter filterFor(double sigma, double sat) {
-    if (_cachedFilter != null && sigma == _cachedSigma && sat == _cachedSat) {
-      return _cachedFilter!;
-    }
-    _cachedSigma = sigma;
-    _cachedSat = sat;
-    return _cachedFilter = ui.ImageFilter.compose(
+    final key = (sigma * 100).round() * 1000 + (sat * 100).round();
+    final hit = _filters[key];
+    if (hit != null) return hit;
+    if (_filters.length > 16) _filters.clear();
+    return _filters[key] = ui.ImageFilter.compose(
       outer: _saturate(sat),
       inner: ui.ImageFilter.blur(
           sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror),
@@ -447,8 +458,9 @@ class GlassChrome extends StatelessWidget {
         ),
       );
     }
-    // ~22 at the default 0.75, never above maxSigma.
-    final sg = (sigma ?? (10 + intensity * 16)).clamp(0.0, maxSigma);
+    // ~17 at the default 0.75 (was 22: the bar sits over the live page,
+    // so its blur runs on every scrolled frame), never above maxSigma.
+    final sg = (sigma ?? (8 + intensity * 12)).clamp(0.0, maxSigma);
     final sat = 1.0 + 0.5 * intensity;
     final painted = CustomPaint(
           painter: _LiquidGlassPainter(
@@ -472,6 +484,7 @@ class GlassChrome extends StatelessWidget {
       // one (popups, sheets) it behaves like a plain BackdropFilter.
       child: BackdropFilter.grouped(
         filter: filterFor(sg, sat),
+        enabled: blurEnabled,
         child: painted,
       ),
     );
@@ -1356,9 +1369,17 @@ class _GlassPopupRoute extends PopupRoute<void> {
         parent: animation,
         curve: const Interval(0, 0.5, curve: Curves.easeOut),
         reverseCurve: Curves.easeOut);
+    // 1.0.3 perf: no blur pass while the menu scales in over the live
+    // page (a slightly more opaque tint stands in), blur once it settles.
     final body = RepaintBoundary(
-        child: _GlassPopupBody(
-            s: s, title: title, items: items, actions: actions));
+        child: _Settle(
+            animation: animation,
+            builder: (context, settled) => _GlassPopupBody(
+                s: s,
+                title: title,
+                items: items,
+                actions: actions,
+                settled: settled || reduced)));
     return CustomSingleChildLayout(
       delegate: _PopupLayout(anchor: anchor, padding: mq.padding + mq.viewInsets),
       child: FadeTransition(
@@ -1415,59 +1436,116 @@ class _PopupLayout extends SingleChildLayoutDelegate {
       old.anchor != anchor || old.padding != padding;
 }
 
+/// Rebuilds [builder] once [animation] completes (settled = true) and
+/// stays settled while the route closes.
+class _Settle extends StatefulWidget {
+  final Animation<double> animation;
+  final Widget Function(BuildContext context, bool settled) builder;
+  const _Settle({required this.animation, required this.builder});
+  @override
+  State<_Settle> createState() => _SettleState();
+}
+
+class _SettleState extends State<_Settle> {
+  late bool _settled = widget.animation.status == AnimationStatus.completed;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.animation.addStatusListener(_onStatus);
+  }
+
+  void _onStatus(AnimationStatus st) {
+    if (st == AnimationStatus.completed && !_settled && mounted) {
+      setState(() => _settled = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatus);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _settled);
+}
+
 class _GlassPopupBody extends StatelessWidget {
   final AppSettings s;
   final String? title;
   final List<GlassMenuItem> items;
   final List<GlassMenuAction> actions;
+  final bool settled;
   const _GlassPopupBody(
       {required this.s,
       required this.items,
       this.title,
-      this.actions = const []});
+      this.actions = const [],
+      this.settled = true});
 
+  /// Round buttons on top (back, forward, bookmark...). 1.0.3: they share
+  /// the row's width (6 x 40 px plus padding overflowed the 244 px menu,
+  /// e.g. on 412 dp phones) and are flat tinted circles instead of six
+  /// extra glass painters with blurred shadows.
   Widget _actionRow(BuildContext context, bool dark) {
     final fg = Skin.fg(dark);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          for (final a in actions)
-            Opacity(
-              opacity: a.enabled ? 1 : 0.35,
-              child: Pressable(
-                semanticLabel: a.label,
-                enabled: a.enabled,
-                onTap: a.enabled
-                    ? () {
-                        Navigator.of(context).pop();
-                        a.onTap();
-                      }
-                    : null,
-                child: Tooltip(
-                  message: a.label,
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: GlassChrome(
-                      dark: dark,
-                      radius: 20,
-                      backdrop: false,
-                      child: Center(
-                        child: Icon(a.icon,
-                            size: 21,
-                            color: a.active
-                                ? const Color(0xFFFFB800)
-                                : fg.withValues(alpha: 0.9)),
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
+      child: LayoutBuilder(builder: (context, box) {
+        final n = actions.length;
+        final slot = n == 0 ? 0.0 : box.maxWidth / n;
+        final size = (slot - 4).clamp(28.0, 40.0);
+        return Row(
+          children: [
+            for (final a in actions)
+              Expanded(
+                child: Center(
+                  child: Opacity(
+                    opacity: a.enabled ? 1 : 0.35,
+                    child: Pressable(
+                      semanticLabel: a.label,
+                      enabled: a.enabled,
+                      onTap: a.enabled
+                          ? () {
+                              Navigator.of(context).pop();
+                              a.onTap();
+                            }
+                          : null,
+                      child: Tooltip(
+                        message: a.label,
+                        child: Container(
+                          width: size,
+                          height: size,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Skin.neon
+                                ? Skin.neonCyan.withValues(alpha: 0.10)
+                                : fg.withValues(alpha: dark ? 0.10 : 0.06),
+                            border: Border.all(
+                                color: Skin.neon
+                                    ? Skin.neonCyan.withValues(alpha: 0.35)
+                                    : (dark
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : Colors.white.withValues(alpha: 0.9)),
+                                width: 0.8),
+                          ),
+                          child: Center(
+                            child: Icon(a.icon,
+                                size: size * 0.52,
+                                color: a.active
+                                    ? const Color(0xFFFFB800)
+                                    : fg.withValues(alpha: 0.9)),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        );
+      }),
     );
   }
 
@@ -1556,13 +1634,22 @@ class _GlassPopupBody extends StatelessWidget {
         ),
       ));
     }
-    return GlassChrome(
-      dark: dark,
-      intensity: 0.75,
-      sigma: GlassChrome.maxSigma,
-      radius: 22,
-      fill: Skin.popupFill(dark),
-      padding: const EdgeInsets.symmetric(vertical: 6),
+    final fill = Skin.popupFill(dark);
+    final solid = fill.withValues(alpha: (fill.a + 0.18).clamp(0.0, 1.0));
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: settled ? 1 : 0),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      builder: (context, v, child) => GlassChrome(
+        dark: dark,
+        intensity: 0.75,
+        sigma: GlassChrome.popupSigma,
+        blurEnabled: settled,
+        radius: 22,
+        fill: Color.lerp(solid, fill, v),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: child!,
+      ),
       child: Material(
         type: MaterialType.transparency,
         child: SingleChildScrollView(
@@ -1619,7 +1706,7 @@ Future<bool> showGlassConfirm(BuildContext context, AppSettings s,
           child: GlassChrome(
             dark: dark,
             radius: 22,
-            sigma: GlassChrome.maxSigma,
+            sigma: GlassChrome.popupSigma,
             fill: Skin.popupFill(dark),
             child: Material(
               type: MaterialType.transparency,
@@ -1702,7 +1789,7 @@ Future<T?> showGlassSheet<T>(BuildContext context,
           child: GlassChrome(
             dark: dark,
             radius: 28,
-            sigma: GlassChrome.maxSigma,
+            sigma: GlassChrome.popupSigma,
             fill: Skin.popupFill(dark),
             child: Material(
               type: MaterialType.transparency,
@@ -2088,7 +2175,7 @@ Future<List<String>?> showGlassPrompt(BuildContext context, AppSettings s,
             child: GlassChrome(
               dark: dark,
               radius: 22,
-              sigma: GlassChrome.maxSigma,
+              sigma: GlassChrome.popupSigma,
               fill: Skin.popupFill(dark),
               child: Material(
                 type: MaterialType.transparency,

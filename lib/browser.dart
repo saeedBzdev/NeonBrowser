@@ -194,6 +194,17 @@ class _BrowserScreenState extends State<BrowserScreen>
         setState(() => _fullscreen = e['on'] == true);
       case 'openUrl':
         _openIncoming(e['url'] as String? ?? '');
+      case 'usOpenTab':
+        final url = e['url'] as String? ?? '';
+        if (url.isEmpty) return;
+        final cur = browser.currentId;
+        browser.newTab(url: url, incognito: e['incognito'] == true);
+        if (e['background'] == true) {
+          browser.select(cur);
+          _toast(context, t.openInNewTab);
+        }
+      case 'usNotice':
+        if (isCurrent) _toast(context, e['text'] as String? ?? '');
       case 'pwOffer':
         if (isCurrent) {
           _offerPassword(id, e['site'] as String? ?? '',
@@ -504,6 +515,18 @@ class _BrowserScreenState extends State<BrowserScreen>
               onTap: () => WebBridge.eruda(tab.id)),
       ],
       GlassMenuItem(
+          icon: Icons.extension_rounded,
+          label: t.neonExtensions,
+          dividerBefore: true,
+          onTap: () =>
+              pushPage<void>(context, (_) => ExtensionsPage(settings: s))),
+      if (page && tab.usCommands.isNotEmpty)
+        GlassMenuItem(
+            icon: Icons.terminal_rounded,
+            label: t.extensionCommands,
+            trailing: t.n(tab.usCommands.length),
+            onTap: () => _extensionCommands(tab)),
+      GlassMenuItem(
           icon: Icons.bookmarks_rounded,
           label: t.bookmarks,
           dividerBefore: true,
@@ -529,6 +552,24 @@ class _BrowserScreenState extends State<BrowserScreen>
           onTap: () =>
               pushPage<void>(context, (_) => SettingsPage(settings: s))),
     ]);
+  }
+
+  /// Menu commands registered by the page's userscripts.
+  void _extensionCommands(BrowserTab tab) {
+    // Opened right after the ⋯ menu closes (it pops first).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showGlassMenu(context, s,
+          anchor: rectOf(_menuKey),
+          title: s.t.extensionCommands,
+          items: [
+            for (final c in tab.usCommands)
+              GlassMenuItem(
+                  icon: Icons.play_arrow_rounded,
+                  label: c['name'] ?? '',
+                  onTap: () => WebBridge.usRun(tab.id, c['key'] ?? '')),
+          ]);
+    });
   }
 
   void _newTab({bool incognito = false}) {
@@ -880,6 +921,9 @@ class _BrowserScreenState extends State<BrowserScreen>
     final mq = MediaQuery.of(context);
     final top = mq.padding.top;
     final blank = tab == null || tab.isBlank;
+    // Perf: built once per screen build, not on every frame of the dock
+    // spring (the AnimatedBuilder below only re-lays them out).
+    final wallpaper = RepaintBoundary(child: Wallpaper(s: s));
     final Widget page = tab == null
         ? const SizedBox.shrink()
         : blank
@@ -894,7 +938,9 @@ class _BrowserScreenState extends State<BrowserScreen>
                 onMoved: () {
                   if (mounted) setState(() {});
                 })
-            : WebSurface(key: ValueKey('surface-${tab.id}'), tab: tab);
+            : RepaintBoundary(
+                child:
+                    WebSurface(key: ValueKey('surface-${tab.id}'), tab: tab));
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dark
           ? SystemUiOverlayStyle.light.copyWith(
@@ -930,7 +976,7 @@ class _BrowserScreenState extends State<BrowserScreen>
                   // must never shrink the whole screen.
                   fit: StackFit.expand,
                   children: [
-                    Positioned.fill(child: Wallpaper(s: s)),
+                    Positioned.fill(child: wallpaper),
                     if (blank)
                       Positioned.fill(child: page)
                     else
@@ -1548,7 +1594,7 @@ class _BrowserScreenState extends State<BrowserScreen>
         child: GlassChrome(
           dark: dark,
           radius: 24,
-          sigma: GlassChrome.maxSigma,
+          sigma: GlassChrome.popupSigma,
           fill: Skin.popupFill(dark),
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Material(

@@ -520,6 +520,16 @@ class _SettingsPageState extends State<SettingsPage>
                     () => s.setAccent(i)),
             ])),
         _divider(dark),
+        _stackRow(
+            Icons.font_download_rounded,
+            t.font,
+            fg,
+            dark,
+            GlassPalette.orange,
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final f in UiFont.all) _fontChip(f, dark),
+            ])),
+        _divider(dark),
         _sliderRow(
             Icons.blur_on_rounded,
             t.glassIntensity,
@@ -687,6 +697,51 @@ class _SettingsPageState extends State<SettingsPage>
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600)),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A font preset, previewed in its own face (Latin + Persian sample).
+  Widget _fontChip(UiFont f, bool dark) {
+    final selected = s.uiFont == f.id;
+    final fg = Skin.fg(dark);
+    final accent = Skin.neon ? Skin.neonCyan : s.accent;
+    final label = f.family == null ? s.t.fontSystem : f.name;
+    return GestureDetector(
+      onTap: () => s.setUiFont(f.id),
+      child: AnimatedContainer(
+        duration: NeonMotion.small,
+        curve: Curves.ease,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: selected
+              ? accent.withValues(alpha: 0.14)
+              : fg.withValues(alpha: dark ? 0.08 : 0.05),
+          border: Border.all(
+              color: selected ? accent : Skin.hairline(dark),
+              width: selected ? 1.6 : 0.8),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label,
+                style: TextStyle(
+                    // An explicit family per chip; null + the fallback list
+                    // keeps the system face for "System default".
+                    fontFamily: f.family ?? '',
+                    fontFamilyFallback: f.fallback,
+                    color: selected ? accent : fg,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700)),
+            Text('Aa · آب',
+                style: TextStyle(
+                    fontFamily: f.family ?? '',
+                    fontFamilyFallback: f.fallback,
+                    color: Skin.secondary(dark),
+                    fontSize: 12)),
           ],
         ),
       ),

@@ -29,6 +29,8 @@ object BrowserConfig {
     @Volatile var dohCustom = ""
     /** Page hosts where tracker blocking is switched off by the user. */
     @Volatile var allowlist: Set<String> = emptySet()
+    /** Neon Extensions switched on (catalog ids, see UserScripts.kt). */
+    @Volatile var userScripts: Set<String> = emptySet()
 
     fun load(prefs: SharedPreferences) {
         blockTrackers = prefs.getBoolean("blockTrackers", true)
@@ -44,6 +46,7 @@ object BrowserConfig {
         dohProvider = prefs.getString("dohProvider", "quad9") ?: "quad9"
         dohCustom = prefs.getString("dohCustom", "") ?: ""
         allowlist = parseList(prefs.getString("siteAllowlist", null))
+        userScripts = parseList(prefs.getString("userScriptsEnabled", null))
     }
 
     private fun parseList(raw: String?): Set<String> {
