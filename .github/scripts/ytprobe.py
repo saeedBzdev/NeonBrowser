@@ -10,13 +10,13 @@ def sh(c):
     return subprocess.run(c, shell=True, capture_output=True, text=True).stdout
 
 def connect():
-    for _ in range(30):
+    for _ in range(60):
         socks = sorted(set(l.split('@')[-1].strip() for l in sh("adb shell cat /proc/net/unix").splitlines() if 'devtools_remote' in l))
         if socks:
             sh("adb forward --remove-all")
             sh(f"adb forward tcp:9222 localabstract:{socks[0]}")
             try:
-                pages = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=5))
+                pages = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=20))
                 pages = [p for p in pages if p.get('type') == 'page']
                 yt = [p for p in pages if 'youtube' in p.get('url', '')] or pages
                 if yt:
