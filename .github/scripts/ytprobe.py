@@ -90,10 +90,35 @@ sh("adb exec-out screencap -p > yt/2-after-play.png")
 URL = results["A_as_is"].get("url") if isinstance(results.get("A_as_is"), dict) else None
 URL = URL or "https://m.youtube.com/watch?v=jNQXAC9IVRw"
 
+def netinfo(tag):
+    hdrs = {}
+    for e in events:
+        if e.get('method') == 'Network.requestWillBeSentExtraInfo':
+            h = {k.lower(): v for k, v in e['params'].get('headers', {}).items()}
+            if 'sec-ch-ua' in h or 'user-agent' in h:
+                hdrs = {k: v for k, v in h.items() if k.startswith('sec-ch-ua') or k in ('user-agent', 'x-requested-with', 'x-youtube-client-name', 'x-youtube-client-version')}
+    players = []
+    for e in events:
+        if e.get('method') == 'Network.responseReceived':
+            u = e['params']['response']['url']
+            if '/youtubei/v1/player' in u or '/youtubei/v1/reel' in u:
+                try:
+                    b = call("Network.getResponseBody", {"requestId": e['params']['requestId']})
+                    body = json.loads(b['result']['body'])
+                    players.append({"url": u[:100], "status": e['params']['response']['status'], "playability": json.dumps(body.get('playabilityStatus'))[:600], "streaming": bool(body.get('streamingData'))})
+                except Exception as ex:
+                    players.append({"url": u[:100], "err": str(ex)[:200]})
+    vp = [(e['params']['response']['status'], e['params']['response']['url'][:90]) for e in events if e.get('method') == 'Network.responseReceived' and 'googlevideo' in e['params']['response']['url']]
+    results[tag + "_hdrs"] = {"lastHeaders": hdrs, "players": players, "googlevideo": vp[:25]}
+    print("hdrs/players", json.dumps(results[tag + "_hdrs"], indent=0)[:5000]); sys.stdout.flush()
+
 def variant(tag, ua, meta=None):
-    p = {"userAgent": ua}
-    if meta: p["userAgentMetadata"] = meta
-    call("Network.setUserAgentOverride", p)
+    if ua is None:
+        call("Network.setUserAgentOverride", {"userAgent": ""})
+    else:
+        p = {"userAgent": ua}
+        if meta: p["userAgentMetadata"] = meta
+        call("Network.setUserAgentOverride", p)
     call("Network.clearBrowserCookies")
     events.clear()
     call("Page.navigate", {"url": URL})
@@ -102,19 +127,24 @@ def variant(tag, ua, meta=None):
     drain(15)
     probe(tag)
     sh(f"adb exec-out screencap -p > yt/v_{tag}.png")
-    fails = [e['params'] for e in events if e.get('method') == 'Network.loadingFailed']
+    reqs = {e['params']['requestId']: e['params']['request']['url'] for e in events if e.get('method') == 'Network.requestWillBeSent'}
+    fails = [dict(e['params'], url=reqs.get(e['params']['requestId'], '')[:150]) for e in events if e.get('method') == 'Network.loadingFailed']
     resp = [(e['params']['response']['status'], e['params']['response']['url'][:120]) for e in events if e.get('method') == 'Network.responseReceived' and ('googlevideo' in e['params']['response']['url'] or 'youtubei' in e['params']['response']['url'] or 'jnn-pa' in e['params']['response']['url'])]
     results[tag + "_net"] = {"failed": fails[:30], "yt": resp[:60]}
-    print("net", json.dumps(results[tag + "_net"], indent=0)[:4000])
+    print("net", json.dumps(results[tag + "_net"], indent=0)[:3000])
+    netinfo(tag)
 
 ua = results["A_as_is"].get("ua", "") if isinstance(results.get("A_as_is"), dict) else ""
 import re
 major = (re.search(r"Chrome/(\d+)", ua) or [None, "120"])[1]
 full = (re.search(r"Chrome/([\d.]+)", ua) or [None, major + ".0.0.0"])[1]
-wv = f"Mozilla/5.0 (Linux; Android 14; sdk_gphone64_x86_64 Build/UE1A.230829.050; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/{full} Mobile Safari/537.36"
+andv = (re.search(r"Android (\d+)", ua) or [None, "14"])[1]
+wv = ua.replace(") AppleWebKit", "; wv) AppleWebKit").replace("Chrome/", "Version/4.0 Chrome/") if "; wv" not in ua else ua
+_unused = f"Mozilla/5.0 (Linux; Android 14; sdk_gphone64_x86_64 Build/UE1A.230829.050; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/{full} Mobile Safari/537.36"
 chrome_meta = {"brands": [{"brand": "Chromium", "version": major}, {"brand": "Google Chrome", "version": major}, {"brand": "Not_A Brand", "version": "24"}],
-               "fullVersion": full, "platform": "Android", "platformVersion": "14.0.0", "architecture": "", "model": "sdk_gphone64_x86_64", "mobile": True}
+               "fullVersion": full, "platform": "Android", "platformVersion": andv + ".0.0", "architecture": "", "model": "sdk_gphone64_x86_64", "mobile": True}
 wv_meta = dict(chrome_meta, brands=[{"brand": "Chromium", "version": major}, {"brand": "Android WebView", "version": major}, {"brand": "Not_A Brand", "version": "24"}])
+variant("A2_app_default_reload", None)
 variant("B_wv_ua_wv_hints", wv, wv_meta)
 variant("C_stripped_ua_chrome_hints", ua, chrome_meta)
 variant("D_stripped_ua_wv_hints", ua, wv_meta)
