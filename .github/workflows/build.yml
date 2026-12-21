@@ -31,10 +31,14 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/neon.jks
-          else
-            echo "No KEYSTORE_BASE64 secret; building with the debug key"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is missing or empty. Refusing to build a release APK with the debug key."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/neon.jks
+          if [ ! -s android/app/neon.jks ]; then
+            echo "::error::Decoded keystore is empty; check the KEYSTORE_BASE64 secret."
+            exit 1
           fi
 
       - name: Build release APK (arm64)

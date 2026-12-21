@@ -24,8 +24,9 @@ android {
         versionName = flutter.versionName
     }
 
-    // Fixed release key from CI secrets (decoded to app/neon.jks); falls back
-    // to the debug key when the env vars are missing (local builds).
+    // Fixed release key from CI secrets (decoded to app/neon.jks). Release
+    // builds FAIL when the keystore or its env vars are missing: an APK signed
+    // with a throwaway debug key cannot update installs signed with the real key.
     val ksFile = file("neon.jks")
     val ksPass = System.getenv("KEYSTORE_PASSWORD")
     val hasRelease = ksFile.exists() && !ksPass.isNullOrEmpty()
@@ -43,7 +44,21 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName(if (hasRelease) "release" else "debug")
+            if (hasRelease) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                val wantsRelease = gradle.startParameter.taskNames.any {
+                    it.contains("Release", ignoreCase = true)
+                }
+                if (wantsRelease) {
+                    throw GradleException(
+                        "Release signing key missing: android/app/neon.jks and " +
+                        "KEYSTORE_PASSWORD (plus KEY_ALIAS/KEY_PASSWORD) are required. " +
+                        "Refusing to sign a release with the debug key."
+                    )
+                }
+                signingConfig = null
+            }
         }
     }
 }
