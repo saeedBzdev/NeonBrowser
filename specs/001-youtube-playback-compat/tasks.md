@@ -29,4 +29,5 @@
     password watcher and blocker were back. The player response was still `LOGIN_REQUIRED`
     ("Sign in to confirm you're not a bot") because of the emulator's egress, so playback itself was not verified.
 - [x] T012 Remove temporary workflow; release build on CI (analyze + signed APK)
-- [ ] T013 Verify v2 cert SHA-256 prefix 99829e32; copy APK to `/workspace/work/NeonBrowser-v1.0.3.apk`
+- [x] T013 Verify v2 cert SHA-256 prefix 99829e32; copy APK to `/workspace/work/NeonBrowser-v1.0.3.apk`
+  - CI run 50761451587 (commit 626876b): v2 cert 99829e32…7c28 (matches cert.pem); APK 20,810,474 bytes
