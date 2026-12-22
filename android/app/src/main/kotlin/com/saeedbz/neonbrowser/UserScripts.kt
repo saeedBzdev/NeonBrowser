@@ -1,6 +1,7 @@
 package com.saeedbz.neonbrowser
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,16 +32,32 @@ object UserScripts {
         val excludes: List<String>,
         val excludeMatches: List<String>,
         val requires: List<String>,
+        /** `@resource name url` pairs (1.0.4). */
+        val resources: List<Pair<String, String>>,
         val grants: List<String>,
         val runAt: String,
         val noframes: Boolean,
         val raw: String
     )
 
-    class Script(val id: String, val meta: Meta, val source: String, val updated: Long)
+    /**
+     * [resources] is a JSON object `{name: {m: mime, b: base64}}` of the
+     * script's downloaded `@resource` files ("{}" when it has none).
+     */
+    class Script(
+        val id: String,
+        val meta: Meta,
+        val source: String,
+        val updated: Long,
+        val resources: String = "{}"
+    )
 
     private const val REFRESH_MS = 7L * 24 * 60 * 60 * 1000
     private const val MAX_SIZE = 4 * 1024 * 1024
+    /** @resource limits: they are inlined into every page the script runs on. */
+    private const val MAX_RESOURCE = 1024 * 1024
+    private const val MAX_RESOURCES_TOTAL = 3 * 1024 * 1024
+    private const val TAG = "NeonUserScripts"
     private val cache = ConcurrentHashMap<String, Script>()
 
     /** Worker threads for GM_xmlhttpRequest and byte downloads. */
@@ -51,6 +68,7 @@ object UserScripts {
     private fun codeFile(ctx: Context, id: String) = File(dir(ctx), "${safeId(id)}.user.js")
     private fun reqFile(ctx: Context, id: String) = File(dir(ctx), "${safeId(id)}.req.js")
     private fun infoFile(ctx: Context, id: String) = File(dir(ctx), "${safeId(id)}.json")
+    private fun resFile(ctx: Context, id: String) = File(dir(ctx), "${safeId(id)}.res.json")
 
     // ---- Metadata ----
 
@@ -79,6 +97,12 @@ object UserScripts {
             excludes = all("exclude"),
             excludeMatches = all("exclude-match"),
             requires = all("require"),
+            resources = all("resource").mapNotNull { v ->
+                val parts = v.split(Regex("\\s+"), limit = 2)
+                if (parts.size == 2 && parts[0].isNotEmpty() &&
+                    (parts[1].startsWith("https://") || parts[1].startsWith("http://"))
+                ) parts[0] to parts[1].trim() else null
+            },
             grants = all("grant"),
             runAt = first("run-at").ifEmpty { "document-idle" },
             noframes = tags.containsKey("noframes"),
@@ -88,7 +112,10 @@ object UserScripts {
 
     // ---- Download / cache ----
 
-    private fun fetch(url: String): String {
+    private fun fetch(url: String): String = String(fetchBytes(url, MAX_SIZE).first, Charsets.UTF_8)
+
+    /** Body and Content-Type of [url] (at most [limit] bytes). */
+    private fun fetchBytes(url: String, limit: Int): Pair<ByteArray, String> {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -107,11 +134,11 @@ object UserScripts {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    if (out.size() > MAX_SIZE) throw java.io.IOException("too large")
+                    if (out.size() > limit) throw java.io.IOException("too large")
                 }
                 out.toByteArray()
             }
-            return String(bytes, Charsets.UTF_8)
+            return bytes to (conn.contentType ?: "")
         } finally {
             try { conn?.disconnect() } catch (e: Exception) { /* ignore */ }
         }
@@ -151,8 +178,10 @@ object UserScripts {
                 req.append("\n/* @require ").append(r.replace("*/", "")).append(" */\n")
                 req.append(fetchRequire(r)).append("\n;\n")
             }
+            val res = fetchResources(meta.resources)
             codeFile(ctx, id).writeText(code)
             reqFile(ctx, id).writeText(req.toString())
+            resFile(ctx, id).writeText(res)
             val now = System.currentTimeMillis()
             infoFile(ctx, id).writeText(
                 JSONObject().put("url", url).put("updated", now).put("version", meta.version).toString()
@@ -165,10 +194,52 @@ object UserScripts {
         }
     }
 
+    /**
+     * Downloads a script's `@resource` files for GM_getResourceText /
+     * GM_getResourceURL. A resource that fails makes the install fail
+     * (like a failed @require), so the script never runs half set up.
+     */
+    private fun fetchResources(list: List<Pair<String, String>>): String {
+        val out = JSONObject()
+        var total = 0
+        for ((name, rawUrl) in list) {
+            val url = rawUrl.substringBefore('#')
+            val (bytes, type) = fetchBytes(
+                if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url,
+                MAX_RESOURCE
+            )
+            total += bytes.size
+            if (total > MAX_RESOURCES_TOTAL) throw java.io.IOException("resources too large")
+            out.put(name, JSONObject().put("m", resourceMime(url, type))
+                .put("b", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
+        }
+        return out.toString()
+    }
+
+    /** raw.githubusercontent.com etc. serve everything as text/plain: trust the extension first. */
+    private fun resourceMime(url: String, type: String): String {
+        val ext = url.substringBefore('?').substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "css" -> "text/css"
+            "js" -> "text/javascript"
+            "json" -> "application/json"
+            "html", "htm" -> "text/html"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "svg" -> "image/svg+xml"
+            "woff2" -> "font/woff2"
+            "woff" -> "font/woff"
+            else -> type.substringBefore(';').trim().ifEmpty { "application/octet-stream" }
+        }
+    }
+
     fun remove(ctx: Context, id: String) {
         cache.remove(id)
         codeFile(ctx, id).delete()
         reqFile(ctx, id).delete()
+        resFile(ctx, id).delete()
         infoFile(ctx, id).delete()
     }
 
@@ -181,7 +252,19 @@ object UserScripts {
             val meta = parseMeta(code) ?: return null
             val req = reqFile(ctx, id).let { if (it.exists()) it.readText() else "" }
             val info = infoFile(ctx, id).let { if (it.exists()) JSONObject(it.readText()) else JSONObject() }
-            val s = Script(id, meta, req + "\n" + code, info.optLong("updated", f.lastModified()))
+            val res = resFile(ctx, id).let { f2 ->
+                if (!f2.exists()) "{}" else try {
+                    JSONObject(f2.readText()).toString()
+                } catch (e: Exception) {
+                    Log.w(TAG, "$id: bad resource cache", e)
+                    "{}"
+                }
+            }
+            if (meta.resources.isNotEmpty() && res == "{}") {
+                // Cached before 1.0.4 (no resources yet): refreshed on next start.
+                Log.w(TAG, "$id: @resource files missing; re-downloaded on the next refresh")
+            }
+            val s = Script(id, meta, req + "\n" + code, info.optLong("updated", f.lastModified()), res)
             cache[id] = s
             s
         } catch (e: Exception) {
@@ -211,7 +294,9 @@ object UserScripts {
                 val infoF = infoFile(ctx, id)
                 if (!infoF.exists()) continue
                 val info = JSONObject(infoF.readText())
-                if (now - info.optLong("updated", 0L) < REFRESH_MS) continue
+                val resMissing = !resFile(ctx, id).exists() &&
+                    (load(ctx, id)?.meta?.resources?.isNotEmpty() == true)
+                if (now - info.optLong("updated", 0L) < REFRESH_MS && !resMissing) continue
                 val url = info.optString("url")
                 if (url.isEmpty()) continue
                 val r = install(ctx, id, url)
@@ -258,11 +343,12 @@ object UserScripts {
             .append(",__nEXM=").append(jsList(m.excludeMatches))
             .append(",__nInfo=").append(info.toString())
             .append(",__nMeta=").append(JSONObject.quote(m.raw))
+            .append(",__nRes=").append(s.resources)
             .append(";\n")
         sb.append(Scripts.US_PRELUDE)
-        sb.append("\nvar __nRun=function(){(function(unsafeWindow,GM,GM_info,GM_addStyle,GM_addElement,GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_addValueChangeListener,GM_removeValueChangeListener,GM_xmlhttpRequest,GM_download,GM_openInTab,GM_setClipboard,GM_notification,GM_registerMenuCommand,GM_unregisterMenuCommand,GM_getResourceText,GM_getResourceURL,GM_log,GM_getTab,GM_saveTab,GM_getTabs,GM_cookie){\n")
+        sb.append("\nvar __nRun=function(){(function(unsafeWindow,GM,GM_info,GM_addStyle,GM_addElement,GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_addValueChangeListener,GM_removeValueChangeListener,GM_xmlhttpRequest,GM_download,GM_openInTab,GM_setClipboard,GM_notification,GM_registerMenuCommand,GM_unregisterMenuCommand,GM_getResourceText,GM_getResourceURL,GM_log,GM_getTab,GM_saveTab,GM_getTabs,GM_cookie,GM_getValues,GM_setValues,GM_deleteValues){\n")
         sb.append(s.source)
-        sb.append("\n}).call(window,window,__nG.GM,__nG.GM_info,__nG.GM_addStyle,__nG.GM_addElement,__nG.GM_getValue,__nG.GM_setValue,__nG.GM_deleteValue,__nG.GM_listValues,__nG.GM_addValueChangeListener,__nG.GM_removeValueChangeListener,__nG.GM_xmlhttpRequest,__nG.GM_download,__nG.GM_openInTab,__nG.GM_setClipboard,__nG.GM_notification,__nG.GM_registerMenuCommand,__nG.GM_unregisterMenuCommand,__nG.GM_getResourceText,__nG.GM_getResourceURL,__nG.GM_log,__nG.GM_getTab,__nG.GM_saveTab,__nG.GM_getTabs,__nG.GM_cookie);};\n")
+        sb.append("\n}).call(window,window,__nG.GM,__nG.GM_info,__nG.GM_addStyle,__nG.GM_addElement,__nG.GM_getValue,__nG.GM_setValue,__nG.GM_deleteValue,__nG.GM_listValues,__nG.GM_addValueChangeListener,__nG.GM_removeValueChangeListener,__nG.GM_xmlhttpRequest,__nG.GM_download,__nG.GM_openInTab,__nG.GM_setClipboard,__nG.GM_notification,__nG.GM_registerMenuCommand,__nG.GM_unregisterMenuCommand,__nG.GM_getResourceText,__nG.GM_getResourceURL,__nG.GM_log,__nG.GM_getTab,__nG.GM_saveTab,__nG.GM_getTabs,__nG.GM_cookie,__nG.GM_getValues,__nG.GM_setValues,__nG.GM_deleteValues);};\n")
         sb.append(Scripts.US_LAUNCH)
         sb.append("\n})();\n//# sourceURL=neon-extension-").append(safeId(s.id)).append(".user.js\n")
         return sb.toString()

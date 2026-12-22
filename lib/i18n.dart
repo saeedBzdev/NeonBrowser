@@ -468,4 +468,135 @@ class Strings {
   String get extDesktopHint =>
       _p('Works best with Desktop site on.',
           'با «نسخه دسکتاپ» بهتر کار می‌کند.');
+
+  // 1.0.4: nine more Neon Extensions
+  String get extDescPicviewer =>
+      _p('Opens images large with zoom and rotate, and saves all images of a page.',
+          'تصاویر را بزرگ با زوم و چرخش نشان می‌دهد و همه تصاویر صفحه را ذخیره می‌کند.');
+  String get extDescAdsBypasser =>
+      _p('Skips countdowns and ad pages on link and image hosts.',
+          'از شمارش معکوس و صفحه‌های تبلیغاتی سایت‌های لینک و میزبان تصویر رد می‌شود.');
+  String get extSitesAdsBypasser =>
+      _p('Ad link and image host sites',
+          'سایت‌های لینک تبلیغاتی و میزبان تصویر');
+  String get extDescYoutubeTools =>
+      _p('Download buttons (MP3 / MP4 through an online converter) and Return YouTube Dislike counts.',
+          'دکمه‌های دانلود (MP3 / MP4 از طریق مبدل آنلاین) و نمایش تعداد دیس‌لایک‌ها.');
+  String get extDescDownloadAll =>
+      _p('Saves the main text of a page, or a whole online novel chapter by chapter, as a TXT file.',
+          'متن اصلی صفحه یا یک رمان آنلاین را فصل به فصل به‌صورت فایل TXT ذخیره می‌کند.');
+  String get extDescTwitter =>
+      _p('Adds a download button to images and videos in X (Twitter) posts.',
+          'به عکس‌ها و ویدیوهای پست‌های ایکس (توییتر) دکمه دانلود اضافه می‌کند.');
+  String get extDescSearchJumper =>
+      _p('Search the selected text or the current query on many other search engines.',
+          'متن انتخاب‌شده یا عبارت جستجو را با یک لمس در موتورهای جستجوی دیگر جستجو می‌کند.');
+  String get extDescAutoCloseAds =>
+      _p('Skips YouTube video ads as soon as possible and mutes them meanwhile.',
+          'تبلیغات ویدیویی یوتیوب را در اولین فرصت رد می‌کند و تا آن موقع بی‌صدا می‌کند.');
+  String get extDescSubtitles =>
+      _p('Downloads YouTube subtitles and auto captions as SRT files.',
+          'زیرنویس‌ها و زیرنویس خودکار یوتیوب را به‌صورت فایل SRT دانلود می‌کند.');
+  String get extDescOriginalPic =>
+      _p('Opens or downloads images in their original quality on social sites.',
+          'تصاویر را در سایت‌های اجتماعی با کیفیت اصلی باز یا دانلود می‌کند.');
+  String get extSitesOriginalPic =>
+      _p('X, Instagram, TikTok, Weibo, Bing, Medium and more',
+          'ایکس، اینستاگرام، تیک‌تاک، ویبو، بینگ، مدیوم و بیشتر');
+
+  // 1.0.4: Page translation
+  /// Languages pages can be translated into: code, native, English, Persian.
+  static const List<List<String>> translateLanguages = [
+    ['en', 'English', 'English', 'انگلیسی'],
+    ['fa', 'فارسی', 'Persian', 'فارسی'],
+    ['ar', 'العربية', 'Arabic', 'عربی'],
+    ['tr', 'Türkçe', 'Turkish', 'ترکی'],
+    ['de', 'Deutsch', 'German', 'آلمانی'],
+    ['fr', 'Français', 'French', 'فرانسوی'],
+    ['es', 'Español', 'Spanish', 'اسپانیایی'],
+    ['it', 'Italiano', 'Italian', 'ایتالیایی'],
+    ['pt', 'Português', 'Portuguese', 'پرتغالی'],
+    ['ru', 'Русский', 'Russian', 'روسی'],
+    ['uk', 'Українська', 'Ukrainian', 'اوکراینی'],
+    ['zh', '中文', 'Chinese', 'چینی'],
+    ['ja', '日本語', 'Japanese', 'ژاپنی'],
+    ['ko', '한국어', 'Korean', 'کره‌ای'],
+    ['hi', 'हिन्दी', 'Hindi', 'هندی'],
+    ['ur', 'اردو', 'Urdu', 'اردو'],
+    ['he', 'עברית', 'Hebrew', 'عبری'],
+    ['nl', 'Nederlands', 'Dutch', 'هلندی'],
+    ['pl', 'Polski', 'Polish', 'لهستانی'],
+    ['sv', 'Svenska', 'Swedish', 'سوئدی'],
+    ['id', 'Bahasa Indonesia', 'Indonesian', 'اندونزیایی'],
+    ['ms', 'Bahasa Melayu', 'Malay', 'مالایی'],
+    ['vi', 'Tiếng Việt', 'Vietnamese', 'ویتنامی'],
+    ['th', 'ไทย', 'Thai', 'تایلندی'],
+    ['el', 'Ελληνικά', 'Greek', 'یونانی'],
+    ['ps', 'پښتو', 'Pashto', 'پشتو'],
+    ['ku', 'Kurdî', 'Kurdish', 'کردی'],
+    ['az', 'Azərbaycan', 'Azerbaijani', 'آذربایجانی'],
+    ['hy', 'Հայերեն', 'Armenian', 'ارمنی'],
+    ['ka', 'ქართული', 'Georgian', 'گرجی'],
+  ];
+
+  /// Name of language [lang] in this UI language (Persian names for fa,
+  /// English names elsewhere; the code itself when unknown).
+  String langName(String lang) {
+    for (final l in translateLanguages) {
+      if (l[0] == lang) return code == 'fa' ? l[3] : l[2];
+    }
+    return lang.toUpperCase();
+  }
+
+  String get translatePage => _p('Translate page', 'ترجمهٔ صفحه');
+  String get showOriginal => _p('Show original', 'نمایش متن اصلی');
+  String get translating => _p('Translating…', 'در حال ترجمه…');
+  String translateOfferQ(String lang) => _f('Translate this page to {l}?',
+      'این صفحه به {l} ترجمه شود؟', {'l': lang});
+  String get translateAction => _p('Translate', 'ترجمه');
+  String translatedTo(String lang) =>
+      _f('Translated to {l}', 'ترجمه‌شده به {l}', {'l': lang});
+  String translatedFromTo(String from, String to) => _f(
+      'Translated from {f} to {t}',
+      'ترجمه از {f} به {t}',
+      {'f': from, 't': to});
+  String alwaysTranslate(String lang) =>
+      _f('Always translate {l}', 'همیشه {l} را ترجمه کن', {'l': lang});
+  String neverTranslateLang(String lang) =>
+      _f('Never translate {l}', 'هرگز {l} را ترجمه نکن', {'l': lang});
+  String get neverTranslateSite =>
+      _p('Never translate this site', 'هرگز این سایت را ترجمه نکن');
+  String get translateFailed => _p(
+      'Couldn\'t translate this page. Check your connection and try again.',
+      'ترجمهٔ این صفحه انجام نشد. اتصال را بررسی کن و دوباره امتحان کن.');
+  String get translateUnavailable => _p(
+      'Translation isn\'t available on this page.',
+      'ترجمه برای این صفحه در دسترس نیست.');
+  String get translateNeedsJs => _p(
+      'Translation needs JavaScript, which is off in Settings.',
+      'ترجمه به جاوااسکریپت نیاز دارد که در تنظیمات خاموش است.');
+  String get translation => _p('Translation', 'ترجمه');
+  String get translateInto => _p('Translate into', 'ترجمه به');
+  String appLanguageOption(String lang) =>
+      _f('App language ({l})', 'زبان برنامه ({l})', {'l': lang});
+  String get offerTranslate =>
+      _p('Offer to translate', 'پیشنهاد ترجمه');
+  String get offerTranslateHint => _p(
+      'Suggests translating pages written in another language. If a page doesn\'t say which language it is in, a short sample of its text is sent to Google to find out.',
+      'برای صفحه‌هایی که به زبان دیگری هستند پیشنهاد ترجمه می‌دهد. اگر صفحه زبانش را مشخص نکرده باشد، نمونهٔ کوتاهی از متنش برای تشخیص زبان به گوگل فرستاده می‌شود.');
+  String get alwaysTranslateList =>
+      _p('Always translate', 'همیشه ترجمه شود');
+  String get neverTranslateLangList =>
+      _p('Never translate languages', 'زبان‌هایی که ترجمه نشوند');
+  String get neverTranslateSiteList =>
+      _p('Never translate sites', 'سایت‌هایی که ترجمه نشوند');
+  String get resetTranslateChoices =>
+      _p('Reset translation choices', 'بازنشانی انتخاب‌های ترجمه');
+  String get translateChoicesReset =>
+      _p('Translation choices reset', 'انتخاب‌های ترجمه بازنشانی شد');
+  String get noneYet => _p('None', 'هیچ');
+  String get removeFromList => _p('Tap one to remove it', 'برای حذف، رویش بزن');
+  String get translatePrivacyHint => _p(
+      'Translation uses Google Translate. Page text is sent to Google only when a page is translated (when you tap Translate, or for a language you set to always translate). Private tabs are never translated automatically; YouTube pages are not translated.',
+      'ترجمه با Google Translate انجام می‌شود. متن صفحه فقط هنگام ترجمه به گوگل فرستاده می‌شود (وقتی «ترجمه» را بزنی یا برای زبانی که همیشه ترجمه می‌شود). زبانه‌های خصوصی هیچ‌وقت خودکار ترجمه نمی‌شوند و صفحه‌های یوتیوب ترجمه نمی‌شوند.');
 }

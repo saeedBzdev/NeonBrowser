@@ -31,6 +31,12 @@ object BrowserConfig {
     @Volatile var allowlist: Set<String> = emptySet()
     /** Neon Extensions switched on (catalog ids, see UserScripts.kt). */
     @Volatile var userScripts: Set<String> = emptySet()
+    /** Page translation (1.0.4): offer to translate pages in other languages. */
+    @Volatile var translateOffer = true
+    /** Languages (base codes) the user chose to always translate. */
+    @Volatile var translateAlways: Set<String> = emptySet()
+    /** Hosts (without "www.") never offered a translation; no sample is sent. */
+    @Volatile var translateNeverSites: Set<String> = emptySet()
 
     fun load(prefs: SharedPreferences) {
         blockTrackers = prefs.getBoolean("blockTrackers", true)
@@ -47,6 +53,9 @@ object BrowserConfig {
         dohCustom = prefs.getString("dohCustom", "") ?: ""
         allowlist = parseList(prefs.getString("siteAllowlist", null))
         userScripts = parseList(prefs.getString("userScriptsEnabled", null))
+        translateOffer = prefs.getBoolean("translateOffer", true)
+        translateAlways = parseList(prefs.getString("translateAlways", null))
+        translateNeverSites = parseList(prefs.getString("translateNeverSites", null))
     }
 
     private fun parseList(raw: String?): Set<String> {

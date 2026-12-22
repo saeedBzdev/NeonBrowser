@@ -53,6 +53,9 @@ class _BrowserScreenState extends State<BrowserScreen>
   /// Saved logins offered for the current page of a tab: a chip the user
   /// taps to fill (nothing is filled without that tap).
   _PwSuggestion? _pwSuggest;
+
+  /// "Translate this page?" offer for the current page of a tab.
+  _TrOffer? _trOffer;
   double _scrollAcc = 0;
   StreamSubscription<Map<String, Object?>>? _events;
 
@@ -222,7 +225,170 @@ class _BrowserScreenState extends State<BrowserScreen>
         }
       case 'pwSuggestClear':
         if (_pwSuggest?.tabId == id) setState(() => _pwSuggest = null);
+      case 'started':
+        if (_trOffer?.tabId == id) setState(() => _trOffer = null);
+      case 'translateOffer':
+        _onTranslateOffer(
+            id, e['lang'] as String? ?? '', e['url'] as String? ?? '');
+      case 'translate':
+        final st = e['state'] as String? ?? '';
+        if (st == 'translating' && _trOffer?.tabId == id) {
+          setState(() => _trOffer = null);
+        }
+        if (!isCurrent) return;
+        if (st == 'failed') {
+          final err = e['error'] as String? ?? '';
+          _toast(
+              context,
+              switch (err) {
+                'unavailable' => t.translateUnavailable,
+                'javascript' => t.translateNeedsJs,
+                _ => t.translateFailed,
+              });
+        } else if (st == 'translated') {
+          final src = e['source'] as String? ?? '';
+          final to = t.langName(e['target'] as String? ?? s.translateTo);
+          _toast(
+              context,
+              src.isEmpty
+                  ? t.translatedTo(to)
+                  : t.translatedFromTo(t.langName(src), to));
+        }
     }
+  }
+
+  // ---- Page translation ----
+
+  /// Kotlin found the page's language: offer, auto-translate or stay
+  /// quiet, following the user's choices.
+  void _onTranslateOffer(int tabId, String lang, String url) {
+    final target = s.translateTo;
+    if (lang.isEmpty || lang == target) return;
+    if (s.translateNeverLangs.contains(lang)) return;
+    if (s.translateNeverSite(hostOf(url))) return;
+    if (s.translateAlways.contains(lang)) {
+      WebBridge.translate(tabId, target, manual: false);
+      return;
+    }
+    if (!s.translateOffer) return;
+    setState(() => _trOffer = _TrOffer(tabId, lang, url));
+  }
+
+  void _translateNow(BrowserTab tab, {bool manual = true}) {
+    if (_trOffer?.tabId == tab.id) setState(() => _trOffer = null);
+    if (tab.translateState.isNotEmpty) {
+      WebBridge.translateRestore(tab.id);
+    } else {
+      if (tab.id == _tab?.id) _toast(context, s.t.translating);
+      WebBridge.translate(tab.id, s.translateTo, manual: manual);
+    }
+  }
+
+  void _trOptions() {
+    final offer = _trOffer;
+    if (offer == null) return;
+    final t = s.t;
+    final lang = t.langName(offer.lang);
+    showGlassMenu(context, s, anchor: rectOf(_slotKey), items: [
+      GlassMenuItem(
+          icon: Icons.translate_rounded,
+          label: t.alwaysTranslate(lang),
+          onTap: () {
+            s.setTranslateAlways(offer.lang, true);
+            final tab = browser.byId(offer.tabId);
+            if (tab != null) _translateNow(tab, manual: false);
+          }),
+      GlassMenuItem(
+          icon: Icons.block_rounded,
+          label: t.neverTranslateLang(lang),
+          onTap: () {
+            s.setTranslateNeverLang(offer.lang, true);
+            setState(() => _trOffer = null);
+          }),
+      GlassMenuItem(
+          icon: Icons.public_off_rounded,
+          label: t.neverTranslateSite,
+          onTap: () {
+            s.setTranslateNeverSite(hostOf(offer.url), true);
+            setState(() => _trOffer = null);
+          }),
+    ]);
+  }
+
+  Widget _trChip(bool dark, double topInset) {
+    final offer = _trOffer!;
+    final t = s.t;
+    final fg = Skin.fg(dark);
+    final accent = Skin.neon ? Skin.neonCyan : s.accent;
+    return Positioned(
+      top: topInset + 8,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: GlassChrome(
+          dark: dark,
+          intensity: s.glass,
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.translate_rounded, size: 18, color: fg),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 170),
+                child: Text(t.translateOfferQ(t.langName(s.translateTo)),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: fg,
+                        fontSize: 13.5,
+                        height: 1.25,
+                        fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 8),
+              Pressable(
+                semanticLabel: t.translateAction,
+                onTap: () {
+                  final tab = browser.byId(offer.tabId);
+                  if (tab != null) _translateNow(tab);
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: accent,
+                  ),
+                  child: Text(t.translateAction,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
+              Pressable(
+                semanticLabel: t.more,
+                onTap: _trOptions,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(Icons.more_vert_rounded,
+                      size: 18, color: fg.withValues(alpha: 0.8)),
+                ),
+              ),
+              Pressable(
+                semanticLabel: t.notNow,
+                onTap: () => setState(() => _trOffer = null),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(Icons.close_rounded,
+                      size: 18, color: fg.withValues(alpha: 0.7)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _openIncoming(String raw) {
@@ -573,6 +739,16 @@ class _BrowserScreenState extends State<BrowserScreen>
             icon: Icons.chrome_reader_mode_rounded,
             label: t.readerMode,
             onTap: () => _openReader(tab)),
+        if (translatableUrl(tab.url))
+          GlassMenuItem(
+              icon: Icons.translate_rounded,
+              label: tab.translateState.isEmpty
+                  ? t.translatePage
+                  : t.showOriginal,
+              trailing: tab.translateState == 'translating'
+                  ? t.translating
+                  : null,
+              onTap: () => _translateNow(tab)),
         GlassMenuItem(
             icon: Icons.desktop_windows_rounded,
             label: t.desktopSite,
@@ -1115,6 +1291,19 @@ class _BrowserScreenState extends State<BrowserScreen>
                         !_editing &&
                         !_finding)
                       _pwChip(dark, top + _barFull),
+                    if (_trOffer != null &&
+                        _trOffer!.tabId == tab?.id &&
+                        !blank &&
+                        !_fullscreen &&
+                        !_editing &&
+                        !_finding)
+                      _trChip(
+                          dark,
+                          top +
+                              _barFull +
+                              (_pwSuggest != null && _pwSuggest!.tabId == tab.id
+                                  ? 50
+                                  : 0)),
                   ],
                 );
               },
@@ -1805,4 +1994,12 @@ class _PwSuggestion {
   final String site;
   final List<Object?> accounts;
   const _PwSuggestion(this.tabId, this.site, this.accounts);
+}
+
+/// A pending "Translate this page?" offer (page language [lang]).
+class _TrOffer {
+  final int tabId;
+  final String lang;
+  final String url;
+  const _TrOffer(this.tabId, this.lang, this.url);
 }

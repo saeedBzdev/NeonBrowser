@@ -10,11 +10,15 @@
 
 **English** · [فارسی](#فارسی)
 
-**Version 1.0.3** (build 10)
+**Version 1.0.4** (build 11)
 
 A private Android browser on the **Chromium engine** (Android System WebView), dressed in the same iOS 26 **liquid glass** design as Neon Message and Neon Dialer. Flutter UI + Kotlin native core.
 
 ## Features
+
+### New in 1.0.4
+- **Page translation** (⋯ › Translate page / «ترجمهٔ صفحه»): translates the page's text in place with Google Translate's free endpoint. Requests are made by the app (Kotlin), never by page JavaScript; the page only hands its visible text over in batches and gets the translations written back into the same text nodes and `placeholder` / `title` / `alt` / `aria-label` attributes, so layout, links and scripts keep working. New text added later (infinite feeds, SPA navigation) is picked up by a MutationObserver. **Show original** puts every string back. Persian and other RTL targets get `dir="auto"` on translated blocks. A chip offers to translate pages written in another language (Translate · Always translate *language* · Never translate *language* · Never translate this site). Settings › Translation: target language (default: the app language), offer on/off, the always / never lists and a reset. Not available on YouTube (compatibility mode), `file://` and app pages; private tabs are never offered or auto-translated.
+- **Neon Extensions**: nine more userscripts (19 in total), all off by default and downloaded only when switched on: Picviewer CE+, AdsBypasser, YouTube Tools All in one, DownloadAllContent, Twitter Media Downloader (also runs on x.com), SearchJumper, Auto Close YouTube Ads, YouTube Subtitle Downloader and Download Original Picture. The GM layer now supports `@resource` (`GM_getResourceText` / `GM_getResourceURL`, downloaded with the script) and `GM_getValues` / `GM_setValues` / `GM_deleteValues`. Script downloads go through the app's download manager.
 
 ### New in 1.0.3
 - **Neon Extensions** (⋯ menu): ten popular Greasy Fork userscripts you can switch on — Remove web limits, HTML5 Video Playing Tools, AutoPager, Bypass All Shortlinks, youtube-adb, Image Downloader, Telegram Media Downloader, Instagram Download Button, Dark Mode and Direct download from Google Play. Each card shows what it does and which sites it runs on; all are off by default. No third-party code ships in the app: a script is downloaded from Greasy Fork when you switch it on (with its `@require` libraries), cached on the device, refreshed weekly and deleted when you switch it off. Scripts run at their `@run-at` time (document-start scripts through `WebViewCompat.addDocumentStartJavaScript`) on the pages their `@match` / `@include` / `@exclude` rules select, with a Greasemonkey/Tampermonkey-compatible API (`GM_*` and `GM.*`: values, `GM_xmlhttpRequest` through the app's network stack, `GM_download` into Downloads, `GM_addStyle`, `GM_openInTab`, `GM_setClipboard`, `GM_notification`, `unsafeWindow`, `window.onurlchange`, menu commands in ⋯ › Extension commands). The bridge is protected by a per-tab secret so pages cannot use it.

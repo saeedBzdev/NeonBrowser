@@ -64,6 +64,15 @@ class WebBridge {
   /// Warm DNS / preconnect (and optionally prefetch) a likely next page.
   static Future<void> warm(String url, {bool prefetch = false}) =>
       _call<Object?>('warm', {'url': url, 'prefetch': prefetch});
+  /// Translates the page in place to [target] (base language code).
+  /// [manual]: the user asked (private tabs translate only then).
+  static Future<bool> translate(int id, String target,
+          {bool manual = true}) async =>
+      (await _call<bool>(
+          'translate', {'id': id, 'target': target, 'manual': manual})) ??
+      false;
+  static Future<void> translateRestore(int id) =>
+      _call<Object?>('translateRestore', {'id': id});
   static Future<void> applySettings() => _call<Object?>('applySettings');
   static Future<void> clearAll() => _call<Object?>('clearAll');
   static Future<bool> exitFullscreen() async =>
@@ -226,4 +235,21 @@ class PasswordBridge {
   static Future<bool> fill(int tabId, int credId) async =>
       (await WebBridge._call<bool>('pwFill', {'id': tabId, 'credId': credId})) ??
       false;
+}
+
+/// Pages the translator works on: http(s), and not a YouTube
+/// compatibility-mode site (Kotlin SiteCompat checks the same list).
+bool translatableUrl(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+    return false;
+  }
+  final h = uri.host.toLowerCase();
+  const compat = [
+    'youtube.com',
+    'youtu.be',
+    'youtube-nocookie.com',
+    'youtubekids.com'
+  ];
+  return !compat.any((c) => h == c || h.endsWith('.$c'));
 }

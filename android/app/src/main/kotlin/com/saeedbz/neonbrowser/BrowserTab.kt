@@ -92,6 +92,21 @@ class BrowserTab(
     private var pwBridgeReady = false
     /** Origin the current fill suggestion was made for ("" = none). */
     private var pwSuggestOrigin = ""
+    // ---- Page translation (see Translator.kt / TranslateScripts.kt) ----
+    /** Random per-tab name of the page-side translator object. */
+    private val trName = "__neonTr_" + randomHex(5)
+    /** Bumped on every page start: answers for an older page are dropped. */
+    private var trGen = 0
+    /** Bumped on every translate / show-original: older batches are dropped. */
+    private var trRun = 0
+    private var trActive = false
+    private var trBusy = false
+    private var trAnnounced = false
+    private var trTarget = ""
+    private var trSource = ""
+    private var trChars = 0
+    private var trOfferGen = -1
+    private val trPoll = Runnable { trPump() }
     /** Old WebViews without document-start scripts: injected on page finish. */
     private var usFallback: List<String> = emptyList()
     /** Userscript menu commands of the current page (key -> label). */
@@ -670,6 +685,251 @@ class BrowserTab(
         return true
     }
 
+    // ---- Page translation ----
+
+    /**
+     * Pages that may be translated: http(s) only (no file://, data:,
+     * about: or app pages) and never a YouTube compatibility-mode page.
+     */
+    private fun translatable(url: String?): Boolean {
+        if (url == null) return false
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return false
+        return !SiteCompat.isCompatUrl(url)
+    }
+
+    private fun emitTranslate(state: String, error: String = "") {
+        Browser.emit(
+            "translate", id,
+            mapOf(
+                "state" to state, "source" to trSource, "target" to trTarget,
+                "url" to (webView.url ?: ""), "error" to error,
+                "translated" to trAnnounced
+            )
+        )
+    }
+
+    /**
+     * Translates the current page in place to [target] (base language
+     * code). [manual] is true when the user tapped "Translate": private
+     * tabs translate only then, never automatically. The page text is
+     * pulled in batches by evaluateJavascript (main frame only), sent to
+     * Google from here, and written back; while translated the page is
+     * polled for new text (the page-side MutationObserver queues it).
+     */
+    fun translate(target: String, manual: Boolean): Boolean {
+        val url = webView.url
+        if (!translatable(url)) {
+            emitTranslate("failed", "unavailable")
+            return false
+        }
+        if (incognito && !manual) return false
+        if (!BrowserConfig.javascript) {
+            emitTranslate("failed", "javascript")
+            return false
+        }
+        val tl = Translator.normalize(target)
+        if (tl.isEmpty()) return false
+        main.removeCallbacks(trPoll)
+        trTarget = tl
+        trActive = true
+        trAnnounced = false
+        trChars = 0
+        trBusy = true
+        val run = ++trRun
+        emitTranslate("translating")
+        webView.evaluateJavascript(
+            TranslateScripts.start(
+                org.json.JSONObject.quote(trName), org.json.JSONObject.quote(tl), isRtl(tl)
+            )
+        ) { value ->
+            if (run != trRun || destroyed) return@evaluateJavascript
+            trBusy = false
+            if (value == null || value == "null" || value == "-1") {
+                trActive = false
+                emitTranslate("failed", "script")
+                return@evaluateJavascript
+            }
+            trPump()
+        }
+        return true
+    }
+
+    /** "Show original": puts back every string the translator changed. */
+    fun showOriginal() {
+        val was = trActive || trAnnounced
+        trRun++
+        trActive = false
+        trAnnounced = false
+        trBusy = false
+        main.removeCallbacks(trPoll)
+        webView.evaluateJavascript(TranslateScripts.restore(org.json.JSONObject.quote(trName)), null)
+        if (was) emitTranslate("original")
+    }
+
+    private fun isRtl(code: String) = code in setOf("fa", "ar", "he", "ur", "ps", "ckb", "yi", "sd", "ug", "dv")
+
+    /** Pulls, translates and writes back one batch; then the next one. */
+    private fun trPump() {
+        if (!trActive || trBusy || destroyed) return
+        trBusy = true
+        val run = trRun
+        val q = org.json.JSONObject.quote(trName)
+        webView.evaluateJavascript(
+            TranslateScripts.collect(q, Translator.MAX_REQUEST_CHARS, Translator.MAX_REQUEST_SEGMENTS)
+        ) { value ->
+            if (run != trRun || !trActive || destroyed) return@evaluateJavascript
+            val batch = parseBatch(value)
+            if (batch.isEmpty()) {
+                trBusy = false
+                if (!trAnnounced) {
+                    trAnnounced = true
+                    emitTranslate("translated")
+                }
+                // Dynamic content: look again shortly while translated.
+                main.postDelayed(trPoll, TR_POLL_MS)
+                return@evaluateJavascript
+            }
+            val chars = batch.sumOf { it.second.length }
+            if (trChars + chars > TR_MAX_CHARS) {
+                // A page that keeps producing text (infinite feeds, tickers)
+                // is not sent to Google forever.
+                trBusy = false
+                android.util.Log.w(TAG_TR, "page text limit reached; dynamic translation stopped")
+                if (!trAnnounced) {
+                    trAnnounced = true
+                    emitTranslate("translated")
+                }
+                return@evaluateJavascript
+            }
+            trChars += chars
+            val target = trTarget
+            Translator.io.execute {
+                val res = try {
+                    Translator.translate(batch.map { it.second }, target)
+                } catch (e: Exception) {
+                    android.util.Log.w(TAG_TR, "translate failed: ${e.javaClass.simpleName}: ${e.message}")
+                    null
+                }
+                main.post {
+                    if (run != trRun || !trActive || destroyed) return@post
+                    if (res == null) {
+                        trBusy = false
+                        val first = !trAnnounced
+                        trActive = false
+                        main.removeCallbacks(trPoll)
+                        // Nothing usable yet: put the page back as it was.
+                        if (first) {
+                            webView.evaluateJavascript(TranslateScripts.restore(q), null)
+                        }
+                        trAnnounced = !first
+                        emitTranslate("failed", "network")
+                        return@post
+                    }
+                    if (res.source.isNotEmpty()) trSource = res.source
+                    val out = org.json.JSONArray()
+                    batch.forEachIndexed { i, (sid, _) ->
+                        out.put(org.json.JSONArray().put(sid).put(res.texts[i]))
+                    }
+                    webView.evaluateJavascript(
+                        TranslateScripts.apply(q, org.json.JSONObject.quote(out.toString()))
+                    ) {
+                        if (run != trRun) return@evaluateJavascript
+                        trBusy = false
+                        trPump()
+                    }
+                }
+            }
+        }
+    }
+
+    /** evaluateJavascript answer (a JSON-quoted JSON array) -> (id, text). */
+    private fun parseBatch(value: String?): List<Pair<Int, String>> {
+        if (value.isNullOrEmpty() || value == "null") return emptyList()
+        return try {
+            val str = org.json.JSONTokener(value).nextValue() as? String ?: return emptyList()
+            val arr = org.json.JSONArray(str)
+            val out = ArrayList<Pair<Int, String>>(arr.length())
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONArray(i) ?: continue
+                val text = e.optString(1)
+                if (text.isNotEmpty()) out.add(e.optInt(0) to text)
+            }
+            out
+        } catch (e: Exception) {
+            android.util.Log.w(TAG_TR, "bad batch from page", e)
+            emptyList()
+        }
+    }
+
+    /**
+     * After a page loads, works out its language (html lang, checked
+     * against the script of its visible text; otherwise a ~300 character
+     * sample is sent to Google's detector) and tells Dart, which decides
+     * whether to offer, auto-translate or stay quiet. Not on private tabs,
+     * YouTube, non-http pages, sites on the never list, or when both
+     * "Offer to translate" is off and no language is set to "always".
+     */
+    private fun maybeOfferTranslation(view: WebView, url: String?) {
+        if (incognito || destroyed || !translatable(url) || !BrowserConfig.javascript) return
+        if (!BrowserConfig.translateOffer && BrowserConfig.translateAlways.isEmpty()) return
+        if (trActive || trOfferGen == trGen) return
+        val host = (SiteCompat.hostOf(url) ?: return).removePrefix("www.")
+        if (BrowserConfig.translateNeverSites.contains(host)) return
+        trOfferGen = trGen
+        val gen = trGen
+        view.evaluateJavascript(TranslateScripts.PROBE) { value ->
+            if (gen != trGen || destroyed) return@evaluateJavascript
+            val probe = try {
+                val str = org.json.JSONTokener(value ?: "").nextValue() as? String
+                if (str.isNullOrEmpty()) null else org.json.JSONObject(str)
+            } catch (e: Exception) {
+                android.util.Log.w(TAG_TR, "bad probe answer", e)
+                null
+            } ?: return@evaluateJavascript
+            if (probe.optInt("letters") < 40) return@evaluateJavascript
+            val declared = Translator.normalize(probe.optString("lang"))
+            val script = probe.optString("script")
+            if (declared.isNotEmpty() && scriptFits(declared, script)) {
+                emitOffer(declared, url ?: "")
+                return@evaluateJavascript
+            }
+            val sample = probe.optString("sample")
+            if (sample.isBlank()) return@evaluateJavascript
+            Translator.io.execute {
+                val src = Translator.detect(sample)
+                main.post {
+                    if (gen == trGen && !destroyed && src.isNotEmpty()) emitOffer(src, url ?: "")
+                }
+            }
+        }
+    }
+
+    private fun emitOffer(lang: String, url: String) {
+        Browser.emit("translateOffer", id, mapOf("lang" to lang, "url" to url))
+    }
+
+    /** False when the declared language can't be written in the page's main script. */
+    private fun scriptFits(lang: String, script: String): Boolean {
+        val expected = when (lang) {
+            "fa", "ar", "ur", "ps", "ckb", "ku", "sd", "ug" -> "arabic"
+            "ru", "uk", "bg", "sr", "be", "kk", "mk", "mn", "ky", "tg" -> "cyrillic"
+            "he", "yi" -> "hebrew"
+            "el" -> "greek"
+            "hi", "mr", "ne", "sa" -> "devanagari"
+            "th" -> "thai"
+            "ko" -> "hangul"
+            "ja" -> "kana"
+            "zh" -> "cjk"
+            else -> "latin"
+        }
+        if (script.isEmpty()) return true
+        if (expected == script) return true
+        // Japanese pages without kana in the sample look like Chinese.
+        if (expected == "kana" && script == "cjk") return true
+        // Serbian / Kurdish / Mongolian etc. are also written in Latin.
+        return expected != "latin" && script == "latin" && lang in setOf("sr", "ku", "mn", "uz", "kk")
+    }
+
     /** Re-applies settings after the user changed them in Settings. */
     fun applySettings() {
         webView.settings.javaScriptEnabled = BrowserConfig.javascript
@@ -850,6 +1110,8 @@ class BrowserTab(
             android.util.Log.w("NeonTab", "exitFullscreen on destroy failed", e)
         }
         main.removeCallbacks(offerLater)
+        main.removeCallbacks(trPoll)
+        trActive = false
         detach()
         usRequests.values.forEach { c -> UserScripts.io.execute { try { c.disconnect() } catch (e: Exception) { /* ignore */ } } }
         usRequests.clear()
@@ -987,6 +1249,17 @@ class BrowserTab(
             // New document: old token and suggestion die with the old page.
             pwToken = randomHex(16)
             clearSuggestion()
+            // New document: any translation belongs to the old page.
+            trGen++
+            trRun++
+            main.removeCallbacks(trPoll)
+            trBusy = false
+            trSource = ""
+            if (trActive || trAnnounced) {
+                trActive = false
+                trAnnounced = false
+                emitTranslate("original")
+            }
             scrollDir = 2
             lastProgress = -1
             if (usCommands.isNotEmpty()) {
@@ -1018,6 +1291,7 @@ class BrowserTab(
             if (usFallback.isNotEmpty() && BrowserConfig.javascript) {
                 usFallback.forEach { view.evaluateJavascript(it, null) }
             }
+            if (!compatPage) maybeOfferTranslation(view, url)
             if (compatPage) {
                 Browser.emit("fits", id, mapOf("fits" to false))
             } else {
@@ -1174,6 +1448,12 @@ class BrowserTab(
 
     fun exitFullscreen(): Boolean = chrome.exitFullscreen()
 }
+
+private const val TAG_TR = "NeonTranslate"
+/** While translated: how often new page text is looked for. */
+private const val TR_POLL_MS = 1500L
+/** Most characters of one page sent for translation (dynamic text included). */
+private const val TR_MAX_CHARS = 400_000
 
 private val secureRandom = SecureRandom()
 

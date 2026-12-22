@@ -226,6 +226,15 @@ class AppSettings extends ChangeNotifier {
   /// Kotlin BrowserConfig.userScripts.
   Set<String> userScripts = {};
 
+  // --- Page translation (1.0.4; offer/always/never-sites mirrored in
+  // Kotlin BrowserConfig) ---
+  /// Target language code; '' = the app's UI language.
+  String translateTarget = '';
+  bool translateOffer = true;
+  Set<String> translateAlways = {};
+  Set<String> translateNeverLangs = {};
+  Set<String> translateNeverSites = {};
+
   // --- Start-up & home page ---
   String onLaunch = 'last'; // last | home
   List<Shortcut> shortcuts = List.of(Shortcut.defaults);
@@ -308,6 +317,11 @@ class AppSettings extends ChangeNotifier {
     savePasswords = (m['savePasswords'] as bool?) ?? savePasswords;
     speedMode = (m['speedMode'] as bool?) ?? speedMode;
     userScripts = decodeStringList(m['userScriptsEnabled']).toSet();
+    translateTarget = (m['translateTarget'] as String?) ?? translateTarget;
+    translateOffer = (m['translateOffer'] as bool?) ?? translateOffer;
+    translateAlways = decodeStringList(m['translateAlways']).toSet();
+    translateNeverLangs = decodeStringList(m['translateNeverLangs']).toSet();
+    translateNeverSites = decodeStringList(m['translateNeverSites']).toSet();
     onLaunch = (m['onLaunch'] as String?) ?? onLaunch;
     final rawShortcuts = m['shortcuts'];
     if (rawShortcuts is String && rawShortcuts.isNotEmpty) {
@@ -410,6 +424,63 @@ class AppSettings extends ChangeNotifier {
       jsonEncode([for (final e in list) e.toJson()]),
       () => shortcuts = List.of(list));
 
+  // ---- Page translation ----
+
+  /// The language pages are translated into (base code).
+  String get translateTo =>
+      translateTarget.isNotEmpty ? translateTarget : language;
+  void setTranslateTarget(String code) =>
+      _set('translateTarget', code, () => translateTarget = code);
+  void setTranslateOffer(bool v) =>
+      _set('translateOffer', v, () => translateOffer = v, native: true);
+
+  void _setLangSet(String key, Set<String> next, void Function() apply,
+      {bool native = false}) =>
+      _set(key, jsonEncode(next.toList()), apply, native: native);
+
+  /// "Always translate <lang>": adds it there and removes it from never.
+  void setTranslateAlways(String lang, bool on) {
+    if (lang.isEmpty) return;
+    final next = {...translateAlways};
+    on ? next.add(lang) : next.remove(lang);
+    _setLangSet('translateAlways', next, () => translateAlways = next,
+        native: true);
+    if (on && translateNeverLangs.contains(lang)) {
+      setTranslateNeverLang(lang, false);
+    }
+  }
+
+  void setTranslateNeverLang(String lang, bool on) {
+    if (lang.isEmpty) return;
+    final next = {...translateNeverLangs};
+    on ? next.add(lang) : next.remove(lang);
+    _setLangSet('translateNeverLangs', next, () => translateNeverLangs = next);
+    if (on && translateAlways.contains(lang)) setTranslateAlways(lang, false);
+  }
+
+  /// [host] as shown in the pill (no "www."), same as Kotlin's check.
+  void setTranslateNeverSite(String host, bool on) {
+    final h = host.startsWith('www.') ? host.substring(4) : host;
+    if (h.isEmpty) return;
+    final next = {...translateNeverSites};
+    on ? next.add(h) : next.remove(h);
+    _setLangSet('translateNeverSites', next, () => translateNeverSites = next,
+        native: true);
+  }
+
+  bool translateNeverSite(String host) => translateNeverSites
+      .contains(host.startsWith('www.') ? host.substring(4) : host);
+
+  void resetTranslateChoices() {
+    _setLangSet('translateAlways', <String>{}, () => translateAlways = {},
+        native: true);
+    _setLangSet('translateNeverLangs', <String>{},
+        () => translateNeverLangs = {});
+    _setLangSet('translateNeverSites', <String>{},
+        () => translateNeverSites = {},
+        native: true);
+  }
+
   /// User's choice for [host], or null to follow auto detection.
   bool? pageBelowFor(String host) => pageBelowSites[host];
 
@@ -479,6 +550,10 @@ class BrowserTab {
   Uint8List? thumb;
   /// Userscript menu commands on the current page ({key, name}).
   List<Map<String, String>> usCommands = const [];
+  /// Page translation: '' (original), 'translating' or 'translated'.
+  String translateState = '';
+  /// Detected source language of the translated page ('' if unknown).
+  String translateSource = '';
 
   BrowserTab(
       {required this.id,
@@ -760,6 +835,19 @@ class BrowserStore extends ChangeNotifier {
               ]
             : const [];
         return;
+      case 'translate':
+        if (tab == null) return;
+        final st = e['state'] as String? ?? '';
+        final src = e['source'] as String? ?? '';
+        if (src.isNotEmpty) tab.translateSource = src;
+        tab.translateState = switch (st) {
+          'translating' => 'translating',
+          'translated' => 'translated',
+          'failed' => e['translated'] == true ? 'translated' : '',
+          _ => '',
+        };
+        notifyListeners();
+        events.add(e);
       case 'started':
         if (tab == null) return;
         final oldHost = tab.host;
@@ -768,6 +856,7 @@ class BrowserStore extends ChangeNotifier {
         tab.loading = true;
         tab.progress = 5;
         notifyListeners();
+        events.add(e);
       case 'finished':
         if (tab == null) return;
         applyState();

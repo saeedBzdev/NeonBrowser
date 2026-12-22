@@ -229,6 +229,57 @@ class _SettingsPageState extends State<SettingsPage>
             hint: t.offerSavePasswordsHint),
       ]),
       const SizedBox(height: 16),
+      _group(t.translation, dark, [
+        _row(Icons.translate_rounded, t.translateInto, fg, dark,
+            colors: GlassPalette.blue,
+            trailing: _value(
+                s.translateTarget.isEmpty
+                    ? t.appLanguageOption(t.langName(s.language))
+                    : t.langName(s.translateTarget),
+                dark,
+                chevron: true),
+            onTap: _pickTranslateTarget),
+        _divider(dark),
+        _switchRow(Icons.g_translate_rounded, t.offerTranslate, fg, dark,
+            s.translateOffer, s.setTranslateOffer, GlassPalette.teal,
+            hint: t.offerTranslateHint),
+        _divider(dark),
+        _row(Icons.done_all_rounded, t.alwaysTranslateList, fg, dark,
+            colors: GlassPalette.green,
+            trailing: _value(_langList(s.translateAlways), dark, chevron: true),
+            onTap: () => _editTranslateList('always')),
+        _divider(dark),
+        _row(Icons.block_rounded, t.neverTranslateLangList, fg, dark,
+            colors: GlassPalette.orange,
+            trailing:
+                _value(_langList(s.translateNeverLangs), dark, chevron: true),
+            onTap: () => _editTranslateList('neverLangs')),
+        _divider(dark),
+        _row(Icons.public_off_rounded, t.neverTranslateSiteList, fg, dark,
+            colors: GlassPalette.slate,
+            trailing: _value(
+                s.translateNeverSites.isEmpty
+                    ? t.noneYet
+                    : t.n(s.translateNeverSites.length),
+                dark,
+                chevron: true),
+            onTap: () => _editTranslateList('neverSites')),
+        _divider(dark),
+        _row(Icons.restart_alt_rounded, t.resetTranslateChoices,
+            Skin.destructive, dark,
+            colors: GlassPalette.red,
+            trailing: const SizedBox.shrink(), onTap: () {
+          s.resetTranslateChoices();
+          _toast(context, t.translateChoicesReset);
+        }),
+      ]),
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 0),
+        child: Text(t.translatePrivacyHint,
+            style: TextStyle(
+                color: Skin.secondary(dark), fontSize: 12.5, height: 1.5)),
+      ),
+      const SizedBox(height: 16),
       _group(t.websites, dark, [
         _switchRow(Icons.dark_mode_rounded, t.webDark, fg, dark, s.webDark,
             _darkeningSupported ? s.setWebDark : null, GlassPalette.slate,
@@ -347,6 +398,62 @@ class _SettingsPageState extends State<SettingsPage>
     if (!ok) return;
     await browser.clearEverything();
     if (mounted) _toast(context, t.fireDone);
+  }
+
+  // ---- Translation ----
+
+  String _langList(Set<String> langs) {
+    final t = s.t;
+    if (langs.isEmpty) return t.noneYet;
+    return langs.map(t.langName).join(t.code == 'fa' ? '، ' : ', ');
+  }
+
+  void _pickTranslateTarget() {
+    final t = s.t;
+    showGlassMenu(context, s, items: [
+      GlassMenuItem(
+          label: t.appLanguageOption(t.langName(s.language)),
+          checked: s.translateTarget.isEmpty,
+          onTap: () => s.setTranslateTarget('')),
+      for (final l in Strings.translateLanguages)
+        GlassMenuItem(
+            label: l[1],
+            trailing: t.code == 'fa' ? l[3] : l[2],
+            checked: s.translateTarget == l[0],
+            dividerBefore: l == Strings.translateLanguages.first,
+            onTap: () => s.setTranslateTarget(l[0])),
+    ]);
+  }
+
+  /// Shows one of the always / never lists; tapping an entry removes it.
+  void _editTranslateList(String kind) {
+    final t = s.t;
+    final List<String> entries = switch (kind) {
+      'always' => s.translateAlways.toList(),
+      'neverLangs' => s.translateNeverLangs.toList(),
+      _ => s.translateNeverSites.toList(),
+    };
+    entries.sort();
+    if (entries.isEmpty) {
+      _toast(context, t.noneYet);
+      return;
+    }
+    showGlassMenu(context, s, title: t.removeFromList, items: [
+      for (final e in entries)
+        GlassMenuItem(
+            icon: Icons.remove_circle_outline_rounded,
+            label: kind == 'neverSites' ? e : t.langName(e),
+            onTap: () {
+              switch (kind) {
+                case 'always':
+                  s.setTranslateAlways(e, false);
+                case 'neverLangs':
+                  s.setTranslateNeverLang(e, false);
+                default:
+                  s.setTranslateNeverSite(e, false);
+              }
+            }),
+    ]);
   }
 
   void _pickLanguage() {

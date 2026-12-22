@@ -250,8 +250,14 @@ var __nMatchRe = function(p){
   return new RegExp('^' + sch + ':\\/\\/' + h + '(?::\\d+)?' + pa + __nD, 'i');
 };
 var __nUrl = String(location.href).split('#')[0];
+// Twitter moved to x.com: scripts that only @match twitter.com run there too.
+var __nXRe = /^(https?:\/\/)((?:[^\/]*\.)?)x\.com(?![^:\/])/i;
+var __nAlt = __nXRe.test(__nUrl) ? __nUrl.replace(__nXRe, function(m, a, b){ return a + b + 'twitter.com'; }) : '';
 var __nAny = function(list, f){
-  for (var i = 0; i < list.length; i++) { var r = null; try { r = f(list[i]); } catch (e) {} if (r && r.test(__nUrl)) return true; }
+  for (var i = 0; i < list.length; i++) {
+    var r = null; try { r = f(list[i]); } catch (e) {}
+    if (r && (r.test(__nUrl) || (__nAlt && r.test(__nAlt)))) return true;
+  }
   return false;
 };
 if ((__nMT.length || __nIN.length) && !(__nAny(__nMT, __nMatchRe) || __nAny(__nIN, __nGlob))) return;
@@ -309,8 +315,29 @@ var __nG = (function(){
   var listValues = function(){
     try { return JSON.parse((B && B.listValues(T, SID)) || '[]'); } catch (e) { return []; }
   };
+  var setValues = function(o){ for (var k in (o || {})) setValue(k, o[k]); };
+  var getValues = function(keys){
+    var o = {};
+    if (Array.isArray(keys)) keys.forEach(function(k){ o[k] = getValue(k); });
+    else if (keys && typeof keys === 'object') { for (var k in keys) o[k] = getValue(k, keys[k]); }
+    return o;
+  };
+  var deleteValues = function(keys){ (keys || []).forEach(function(k){ deleteValue(k); }); };
   var addListener = function(k, f){ var id = ++lseq; listeners[id] = {k: String(k), f: f}; return id; };
   var removeListener = function(id){ delete listeners[id]; };
+
+  // ---- @resource files (downloaded with the script, see UserScripts.kt) ----
+  var RES = __nRes || {};
+  var resText = function(name){
+    var r = RES[String(name)];
+    if (!r) return null;
+    try { return new TextDecoder().decode(b64ToBytes(r.b)); } catch (e) { return null; }
+  };
+  var resUrl = function(name){
+    var r = RES[String(name)];
+    return r ? 'data:' + r.m + ';base64,' + r.b : null;
+  };
+  var resList = function(){ var a = []; for (var k in RES) a.push({name: k, url: '', content: null}); return a; };
 
   // ---- DOM ----
   var addStyle = function(css){
@@ -532,8 +559,8 @@ var __nG = (function(){
   var info = {
     script: {name: __nInfo.name, namespace: __nInfo.namespace, version: __nInfo.version,
       description: __nInfo.description, matches: __nInfo.matches, includes: __nInfo.includes,
-      excludes: __nInfo.excludes, grant: __nInfo.grant, 'run-at': __nInfo.runAt, resources: [], options: {}},
-    scriptMetaStr: __nMeta, scriptHandler: 'NeonBrowser', version: '1.0.3', injectInto: 'page'
+      excludes: __nInfo.excludes, grant: __nInfo.grant, 'run-at': __nInfo.runAt, resources: resList(), options: {}},
+    scriptMetaStr: __nMeta, scriptHandler: 'NeonBrowser', version: '1.0.4', injectInto: 'page'
   };
   var resolved = function(v){ return Promise.resolve(v); };
   var GM = {
@@ -542,7 +569,9 @@ var __nG = (function(){
     setValue: function(k, v){ return resolved(setValue(k, v)); },
     deleteValue: function(k){ return resolved(deleteValue(k)); },
     listValues: function(){ return resolved(listValues()); },
-    getValues: function(keys){ var o = {}; (keys || []).forEach(function(k){ o[k] = getValue(k); }); return resolved(o); },
+    getValues: function(keys){ return resolved(getValues(keys)); },
+    setValues: function(o){ return resolved(setValues(o)); },
+    deleteValues: function(keys){ return resolved(deleteValues(keys)); },
     addValueChangeListener: addListener,
     removeValueChangeListener: removeListener,
     xmlHttpRequest: xhrPromise,
@@ -555,9 +584,9 @@ var __nG = (function(){
     addElement: function(p, t, a){ return resolved(addElement(p, t, a)); },
     registerMenuCommand: function(n, f, o){ return resolved(regCmd(n, f, o)); },
     unregisterMenuCommand: function(id){ return resolved(unregCmd(id)); },
-    getResourceUrl: function(){ return resolved(''); },
-    getResourceURL: function(){ return resolved(''); },
-    getResourceText: function(){ return resolved(''); },
+    getResourceUrl: function(n){ return resolved(resUrl(n)); },
+    getResourceURL: function(n){ return resolved(resUrl(n)); },
+    getResourceText: function(n){ return resolved(resText(n)); },
     log: function(){ try { console.log.apply(console, arguments); } catch (e) {} }
   };
   return {
@@ -566,7 +595,8 @@ var __nG = (function(){
     GM_addValueChangeListener: addListener, GM_removeValueChangeListener: removeListener,
     GM_xmlhttpRequest: xhr, GM_download: download, GM_openInTab: openInTab, GM_setClipboard: setClipboard,
     GM_notification: notification, GM_registerMenuCommand: regCmd, GM_unregisterMenuCommand: unregCmd,
-    GM_getResourceText: function(){ return ''; }, GM_getResourceURL: function(){ return ''; },
+    GM_getResourceText: resText, GM_getResourceURL: resUrl,
+    GM_getValues: getValues, GM_setValues: setValues, GM_deleteValues: deleteValues,
     GM_log: GM.log, GM_getTab: function(cb){ if (cb) later(function(){ cb({}); }); },
     GM_saveTab: function(){}, GM_getTabs: function(cb){ if (cb) later(function(){ cb({}); }); },
     GM_cookie: {

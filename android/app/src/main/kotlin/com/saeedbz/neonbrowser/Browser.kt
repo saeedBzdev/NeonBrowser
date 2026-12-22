@@ -395,6 +395,14 @@ object Browser {
                     tab?.runCommand(call.argument<String>("key") ?: "")
                     result.success(null)
                 }
+                // ---- Page translation ----
+                "translate" -> result.success(
+                    tab?.translate(
+                        call.argument<String>("target") ?: "",
+                        call.argument<Boolean>("manual") == true
+                    ) ?: false
+                )
+                "translateRestore" -> { tab?.showOriginal(); result.success(null) }
                 // ---- Passwords ----
                 "pwList" -> result.success(Passwords.list(act))
                 "pwReveal" -> result.success(Passwords.reveal(act, credId(call)))

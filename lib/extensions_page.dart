@@ -1,8 +1,9 @@
 part of 'main.dart';
 
 // ---------------------------------------------------------------------------
-// Neon Extensions («نئون اکستنشن»): ten Greasy Fork userscripts the user
-// can switch on. Nothing is bundled: switching one on downloads its
+// Neon Extensions («نئون اکستنشن»): nineteen Greasy Fork userscripts the
+// user can switch on (nine more in 1.0.4). Nothing is bundled: switching
+// one on downloads its
 // .user.js (Kotlin UserScripts.kt), which is cached on the device and
 // refreshed weekly; switching it off deletes the cached copy.
 // ---------------------------------------------------------------------------
@@ -115,6 +116,82 @@ class NeonExtension {
         description: (t) => t.extDescPlay,
         sites: (t) => 'play.google.com',
         desktopHint: true),
+    // ---- 1.0.4 ----
+    NeonExtension(
+        id: 'picviewer-ce-plus',
+        greasyForkId: 24204,
+        name: 'Picviewer CE+',
+        icon: Icons.zoom_in_rounded,
+        colors: GlassPalette.teal,
+        description: (t) => t.extDescPicviewer,
+        sites: (t) => t.allSites),
+    NeonExtension(
+        id: 'adsbypasser',
+        greasyForkId: 4881,
+        name: 'AdsBypasser',
+        icon: Icons.fast_forward_rounded,
+        colors: GlassPalette.orange,
+        description: (t) => t.extDescAdsBypasser,
+        sites: (t) => t.extSitesAdsBypasser),
+    NeonExtension(
+        id: 'youtube-tools-aio',
+        greasyForkId: 460680,
+        name: 'Youtube Tools All in one',
+        icon: Icons.video_library_rounded,
+        colors: GlassPalette.pink,
+        description: (t) => t.extDescYoutubeTools,
+        sites: (t) => 'www.youtube.com',
+        desktopHint: true),
+    NeonExtension(
+        id: 'download-all-content',
+        greasyForkId: 25068,
+        name: 'DownloadAllContent',
+        icon: Icons.article_rounded,
+        colors: GlassPalette.indigo,
+        description: (t) => t.extDescDownloadAll,
+        sites: (t) => t.allSites),
+    NeonExtension(
+        id: 'twitter-media-downloader',
+        greasyForkId: 423001,
+        name: 'Twitter Media Downloader',
+        icon: Icons.download_for_offline_rounded,
+        colors: GlassPalette.slate,
+        description: (t) => t.extDescTwitter,
+        sites: (t) => 'x.com · twitter.com'),
+    NeonExtension(
+        id: 'searchjumper',
+        greasyForkId: 445274,
+        name: 'SearchJumper',
+        icon: Icons.travel_explore_rounded,
+        colors: GlassPalette.blue,
+        description: (t) => t.extDescSearchJumper,
+        sites: (t) => t.allSites),
+    NeonExtension(
+        id: 'auto-close-youtube-ads',
+        greasyForkId: 9165,
+        name: 'Auto Close YouTube Ads',
+        icon: Icons.skip_next_rounded,
+        colors: GlassPalette.amber,
+        description: (t) => t.extDescAutoCloseAds,
+        sites: (t) => 'youtube.com',
+        desktopHint: true),
+    NeonExtension(
+        id: 'youtube-subtitle-downloader',
+        greasyForkId: 5368,
+        name: 'Youtube Subtitle Downloader',
+        icon: Icons.closed_caption_rounded,
+        colors: GlassPalette.violet,
+        description: (t) => t.extDescSubtitles,
+        sites: (t) => 'youtube.com',
+        desktopHint: true),
+    NeonExtension(
+        id: 'download-original-picture',
+        greasyForkId: 396746,
+        name: 'Download Original Picture',
+        icon: Icons.high_quality_rounded,
+        colors: GlassPalette.green,
+        description: (t) => t.extDescOriginalPic,
+        sites: (t) => t.extSitesOriginalPic),
   ];
 }
 
