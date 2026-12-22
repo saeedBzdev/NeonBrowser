@@ -25,7 +25,7 @@
 - [x] T016 Code review of new code (see review notes below); `flutter analyze` clean of warnings
 - [x] T017 Bump `pubspec.yaml` to 1.0.4+11; README
 - [x] T018 CI run on `feature/translate` green (analyze + release build), APK cert SHA-256 starts with 99829e32
-  - CI_RESULT_PLACEHOLDER
+  - Run 50991344094 (commit fc46342; attempt 1 failed on a Maven Central 429 while resolving Gradle plugins, attempt 2 green): analyze passed, release build OK; APK 1.0.4 (11), 20 828 362 bytes, v2 cert 99829e32…7c28 = release key
 
 ## Review notes
 - Stale async answers: every evaluateJavascript / network callback checks the run and
