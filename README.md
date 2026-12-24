@@ -1,4 +1,4 @@
-# NeonBrowser · نئون براوزر
+# NeonBrowser — Private Browser for Android · نئون براوزر
 
 <p align="center"><img src="assets/icon.png" width="128" alt="NeonBrowser icon"></p>
 
@@ -12,7 +12,9 @@
 
 **Version 1.0.4** (build 11)
 
-A private Android browser on the **Chromium engine** (Android System WebView), dressed in the same iOS 26 **liquid glass** design as Neon Message and Neon Dialer. Flutter UI + Kotlin native core.
+🌐 **Website / وبسایت:** [saeedbzdev.cv/neon-browser](https://saeedbzdev.cv/neon-browser/) · [saeedbzdev.github.io](https://saeedbzdev.github.io/)
+
+**NeonBrowser — Private Browser for Android:** a private Android browser on the **Chromium engine** (Android System WebView), dressed in the same iOS 26 **liquid glass** design as Neon Message and Neon Dialer. Flutter UI + Kotlin native core.
 
 ## Features
 
@@ -82,9 +84,11 @@ Tracker list: [EasyList / EasyPrivacy](https://easylist.to) (GPLv3 / CC BY-SA 3.
 
 <div dir="rtl">
 
-## فارسی
+## نئون براوزر (NeonBrowser) — مرورگر خصوصی اندروید
 
-مرورگری خصوصی برای اندروید روی **موتور کرومیوم** (Android System WebView)، با همان طراحی **شیشه مایع** iOS 26 که در نئون مسیج و نئون دایلر هست. رابط کاربری با Flutter و هسته بومی با Kotlin.
+**نئون براوزر (NeonBrowser) — مرورگر خصوصی اندروید:** مرورگری خصوصی برای اندروید روی **موتور کرومیوم** (Android System WebView)، با همان طراحی **شیشه مایع** iOS 26 که در نئون مسیج و نئون دایلر هست. رابط کاربری با Flutter و هسته بومی با Kotlin.
+
+🌐 **صفحهٔ برنامه:** [saeedbzdev.cv/neon-browser](https://saeedbzdev.cv/neon-browser/) · [saeedbzdev.github.io](https://saeedbzdev.github.io/)
 
 ### تازه‌های نسخه ۱.۰.۳
 - **نئون اکستنشن** (در منوی ⋯): ده اسکریپت کاربری محبوب Greasy Fork که می‌توانی روشنشان کنی — Remove web limits، HTML5 Video Playing Tools، AutoPager، Bypass All Shortlinks، youtube-adb، Image Downloader، Telegram Media Downloader، Instagram Download Button، Dark Mode و Direct download from Google Play. هر کارت کار اسکریپت و سایت‌هایی را که رویشان اجرا می‌شود نشان می‌دهد؛ همه به‌طور پیش‌فرض خاموش‌اند. هیچ کد شخص ثالثی همراه برنامه نیست: اسکریپت با روشن کردن از Greasy Fork دانلود می‌شود، روی گوشی می‌ماند، هر هفته به‌روز می‌شود و با خاموش کردن پاک می‌شود. رابط سازگار با Tampermonkey (GM_* و GM.*) با یک کلید مخفی برای هر زبانه محافظت می‌شود.
