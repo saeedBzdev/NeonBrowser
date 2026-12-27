@@ -21,6 +21,7 @@ import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -59,6 +60,14 @@ class BrowserTab(
     var desktop = desktopInitial
         private set
 
+    /**
+     * True when this tab's renderer process died (feature 1: crash
+     * isolation). The WebView is destroyed and Dart shows an in-tab error
+     * card; other tabs and the app are unaffected. [Browser.recreateTab]
+     * builds a fresh WebView at the same URL when the user taps Reload.
+     */
+    @Volatile var crashed = false
+
     /** The platform view currently showing this tab (see NeonWebViewFactory). */
     var ownerViewId = -1
 
@@ -70,6 +79,8 @@ class BrowserTab(
     private var pendingHttpFallback: String? = null
 
     private var fingerprintScript: ScriptHandler? = null
+    /** Handler of the ad-gap / cookie-banner cleanup script (feature 6). */
+    private var adGapScript: ScriptHandler? = null
     private var scrollAcc = 0f
     private var lastScrollEmit = 0L
     /** Last dock direction sent to Dart: 1 collapse, -1 expand, 0 top, 2 unknown. */
@@ -187,6 +198,7 @@ class BrowserTab(
             if (done) Browser.emit("find", id, mapOf("active" to active, "total" to total))
         }
         applyAntiFingerprint()
+        applyAdGap()
         installPasswordBridge()
         webView.addJavascriptInterface(UsBridge(), usBridgeName)
         applyUserScripts()
@@ -723,6 +735,10 @@ class BrowserTab(
             return false
         }
         if (incognito && !manual) return false
+        // Per-site "never translate" blocks the automatic path (feature 7).
+        if (!manual && BrowserConfig.siteValue(
+                SiteCompat.hostOf(webView.url ?: "") ?: "", "translate") == false
+        ) return false
         if (!BrowserConfig.javascript) {
             emitTranslate("failed", "javascript")
             return false
@@ -875,6 +891,8 @@ class BrowserTab(
         if (trActive || trOfferGen == trGen) return
         val host = (SiteCompat.hostOf(url) ?: return).removePrefix("www.")
         if (BrowserConfig.translateNeverSites.contains(host)) return
+        // Per-site "never translate" (feature 7).
+        if (BrowserConfig.siteValue(host, "translate") == false) return
         trOfferGen = trGen
         val gen = trGen
         view.evaluateJavascript(TranslateScripts.PROBE) { value ->
@@ -932,12 +950,68 @@ class BrowserTab(
 
     /** Re-applies settings after the user changed them in Settings. */
     fun applySettings() {
-        webView.settings.javaScriptEnabled = BrowserConfig.javascript
+        webView.settings.javaScriptEnabled = effectiveJs(webView.url)
         applyUserAgent()
         applyDarkening()
         applyThirdPartyCookies()
         applyAntiFingerprint()
+        applyAdGap()
         applyUserScripts()
+    }
+
+    // ---- Per-site settings (feature 7: BrowserConfig.siteSettings) ----
+
+    /** Effective JavaScript switch for [url]: per-site override, else global. */
+    private fun effectiveJs(url: String?): Boolean =
+        BrowserConfig.siteValue(SiteCompat.hostOf(url ?: "") ?: "", "js")
+            ?: BrowserConfig.javascript
+
+    /** Effective "allow third-party cookies" for [url]: per-site, else global. */
+    private fun effectiveCookies(url: String?): Boolean =
+        BrowserConfig.siteValue(SiteCompat.hostOf(url ?: "") ?: "", "cookies")
+            ?: !BrowserConfig.blockThirdPartyCookies
+
+    /**
+     * Applies the per-site overrides for [url]'s host before a navigation:
+     * JavaScript, desktop UA and (below) cookies. Fail-open: an unknown or
+     * missing override just inherits the global setting.
+     */
+    private fun applyPerSite(url: String?) {
+        webView.settings.javaScriptEnabled = effectiveJs(url)
+        // Per-site "request desktop site": a UA change makes WebView reload
+        // the page by itself (same mechanism as setDesktop).
+        BrowserConfig.siteValue(SiteCompat.hostOf(url ?: "") ?: "", "desktop")?.let { want ->
+            if (desktop != want && !wantsCompat(url)) {
+                desktop = want
+                applyUserAgent()
+            }
+        }
+    }
+
+    // ---- Ad-gap hiding + cookie banners (feature 6) ----
+
+    /**
+     * Registers Scripts.AD_GAP_CLEANUP at document start, only while
+     * tracker blocking is on and not in compatibility mode. Never breaks
+     * the page: registration failure just means no cleanup.
+     */
+    private fun applyAdGap() {
+        try {
+            adGapScript?.remove()
+        } catch (e: Exception) {
+            // ignore
+        }
+        adGapScript = null
+        if (!BrowserConfig.blockTrackers || compat || !BrowserConfig.javascript) return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                adGapScript = WebViewCompat.addDocumentStartJavaScript(
+                    webView, Scripts.AD_GAP_CLEANUP, setOf("*")
+                )
+            } catch (e: Exception) {
+                adGapScript = null
+            }
+        }
     }
 
     /**
@@ -960,9 +1034,10 @@ class BrowserTab(
         return true
     }
 
-    /** Third-party cookies: the user's setting, always allowed in compatibility mode. */
+    /** Third-party cookies: per-site override, else the user's global setting,
+     *  always allowed in compatibility mode. */
     private fun applyThirdPartyCookies() {
-        val accept = compat || !BrowserConfig.blockThirdPartyCookies
+        val accept = compat || effectiveCookies(webView.url)
         try {
             // Per-WebView switch; also applies to a private-profile WebView.
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, accept)
@@ -1037,6 +1112,8 @@ class BrowserTab(
         }
         val uri = Uri.parse(raw)
         syncSiteModeFor(raw)
+        // Per-site overrides (JS / desktop) must be in place before the load.
+        applyPerSite(raw)
         if (uri.scheme == "http" && shouldUpgrade(uri)) {
             pendingHttpFallback = raw
             webView.loadUrl(uri.buildUpon().scheme("https").build().toString())
@@ -1050,6 +1127,7 @@ class BrowserTab(
         Uri.parse(raw).host?.let { Browser.httpExceptions.add(it.lowercase()) }
         pendingHttpFallback = null
         syncSiteModeFor(raw)
+        applyPerSite(raw)
         webView.loadUrl(raw)
     }
 
@@ -1271,6 +1349,8 @@ class BrowserTab(
             // WebView reloads this page by itself after a UA change.
             if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
                 syncSiteModeFor(url)
+                // Back / forward skip load(); keep the per-site overrides.
+                applyPerSite(url)
             }
             if (BrowserConfig.antiFingerprint && !compat &&
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -1291,6 +1371,17 @@ class BrowserTab(
             if (usFallback.isNotEmpty() && BrowserConfig.javascript) {
                 usFallback.forEach { view.evaluateJavascript(it, null) }
             }
+            // Old WebViews without document-start scripts: run the ad-gap /
+            // cookie-banner cleanup once after the page loaded.
+            if (adGapScript == null && BrowserConfig.blockTrackers && !compatPage &&
+                BrowserConfig.javascript
+            ) {
+                try {
+                    view.evaluateJavascript(Scripts.AD_GAP_CLEANUP, null)
+                } catch (e: Exception) {
+                    // ignore
+                }
+            }
             if (!compatPage) maybeOfferTranslation(view, url)
             if (compatPage) {
                 Browser.emit("fits", id, mapOf("fits" to false))
@@ -1303,6 +1394,35 @@ class BrowserTab(
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
             if (pendingCred != null && !isReload) offerPending()
             Browser.emit("url", id, state() + mapOf("url" to (url ?: "")))
+        }
+
+        /**
+         * Feature 1 (crash isolation): the renderer process for THIS tab's
+         * WebView died. Only this tab is affected — it is marked crashed and
+         * its WebView is destroyed; Dart shows an in-tab error card with a
+         * Reload button (Browser.recreateTab). Returning true tells Chromium
+         * the app handled it, so the process keeps running for every other
+         * tab. Fail-open: on any error here the tab is still just marked
+         * crashed and browsing continues.
+         */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            try {
+                crashed = true
+                val url = try { view.url ?: "" } catch (e: Exception) { "" }
+                try {
+                    detach()
+                    view.stopLoading()
+                    view.webChromeClient = null
+                    view.webViewClient = WebViewClient()
+                    view.destroy()
+                } catch (e: Exception) {
+                    android.util.Log.w("NeonTab", "destroy after render-process crash failed", e)
+                }
+                Browser.emit("crashed", id, mapOf("url" to url))
+            } catch (e: Exception) {
+                android.util.Log.w("NeonTab", "render-process-gone handling failed", e)
+            }
+            return true
         }
 
         override fun onReceivedError(

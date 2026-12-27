@@ -71,7 +71,16 @@ object Browser {
         BrowserConfig.load(sharedPrefs)
         blockedTotal.set(sharedPrefs.getLong("native_blockedTotal", 0L))
         WebView.setWebContentsDebuggingEnabled(BrowserConfig.devTools)
-        Thread { TrackerBlocker.load(act) }.start()
+        Thread {
+            TrackerBlocker.load(act)
+            // Weekly auto-update of the tracker list (feature 5); the
+            // bundled / last good list is used when it fails.
+            try {
+                TrackerBlocker.checkForUpdate(act)
+            } catch (e: Exception) {
+                // ignore
+            }
+        }.start()
         Doh.init(act)
         DohProxy.apply()
         Speed.scheduleSpare(act)
@@ -240,6 +249,68 @@ object Browser {
         ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /**
+     * Feature 1: replaces a crashed tab with a brand-new BrowserTab (fresh
+     * WebView) at the same URL ([url] comes from Dart, since the crashed
+     * WebView can no longer answer), keeping id / privacy / desktop.
+     * Fail-open: when anything goes wrong the old tab object is left in
+     * place and Dart keeps showing the error card.
+     */
+    private fun recreateTab(id: Int, url: String): Map<String, Any?>? {
+        val act = activity ?: return null
+        return try {
+            val old = tabs[id]
+            val incognito = old?.incognito ?: false
+            val desktop = old?.desktop ?: false
+            old?.destroy()
+            tabs.remove(id)
+            val tab = BrowserTab(id, incognito, act, desktop)
+            tabs[id] = tab
+            if (url.isNotEmpty()) tab.load(url)
+            tab.state()
+        } catch (e: Exception) {
+            android.util.Log.w("NeonBrowser", "recreateTab failed", e)
+            null
+        }
+    }
+
+    // ---- Feature 8: web apps on the home screen ----
+
+    private fun shortcutSupported(act: MainActivity): Boolean = try {
+        androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(act)
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Pins the site as a home-screen shortcut that opens WebAppActivity
+     * (a chrome-less fullscreen WebView). Returns false (Dart then hides
+     * the menu item) when the launcher doesn't support pinned shortcuts.
+     */
+    private fun addToHomeScreen(act: MainActivity, url: String, title: String): Boolean {
+        if (!url.startsWith("http")) return false
+        return try {
+            val name = title.ifEmpty { Uri.parse(url).host?.ifEmpty { null } ?: "NeonBrowser" }
+            val intent = Intent(act, WebAppActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .putExtra("url", url)
+            val shortcut = androidx.core.content.pm.ShortcutInfoCompat.Builder(act, "webapp_$url")
+                .setShortLabel(name.take(30))
+                .setLongLabel(name.take(60))
+                .setIcon(
+                    androidx.core.graphics.drawable.IconCompat.createWithResource(
+                        act, R.mipmap.ic_launcher
+                    )
+                )
+                .setIntent(intent)
+                .build()
+            androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(act, shortcut, null)
+        } catch (e: Exception) {
+            android.util.Log.w("NeonBrowser", "pin shortcut failed", e)
+            false
+        }
+    }
+
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         val act = activity
         if (act == null) {
@@ -329,6 +400,26 @@ object Browser {
                     result.success(null)
                 }
                 "blocklistSize" -> result.success(TrackerBlocker.size)
+                "blocklistInfo" -> result.success(
+                    mapOf(
+                        "size" to TrackerBlocker.size,
+                        "lastUpdate" to TrackerBlocker.lastUpdate
+                    )
+                )
+                // Feature 1: rebuild a crashed tab's WebView at the same URL
+                // (Dart passes the URL it kept for the tab).
+                "recreate" -> result.success(
+                    recreateTab(id, call.argument<String>("url") ?: "")
+                )
+                // Feature 8: pin the current site as a home-screen web app.
+                "shortcutSupported" -> result.success(shortcutSupported(act))
+                "addToHomeScreen" -> result.success(
+                    addToHomeScreen(
+                        act,
+                        call.argument<String>("url") ?: "",
+                        call.argument<String>("title") ?: ""
+                    )
+                )
                 "privateSupported" -> result.success(privateProfilesSupported)
                 "darkeningSupported" -> result.success(
                     WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)

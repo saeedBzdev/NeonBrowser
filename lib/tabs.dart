@@ -16,6 +16,8 @@ class TabSwitcherPage extends StatefulWidget {
 class _TabSwitcherPageState extends State<TabSwitcherPage> {
   AppSettings get s => widget.settings;
   late bool _private = browser.current?.incognito ?? false;
+  /// Feature 9: collapsed tab-group sections.
+  final Set<String> _collapsed = {};
 
   @override
   void initState() {
@@ -36,6 +38,115 @@ class _TabSwitcherPageState extends State<TabSwitcherPage> {
   void _open(BrowserTab tab) {
     browser.select(tab.id);
     Navigator.of(context).pop();
+  }
+
+  // ---- Feature 9: tab groups ----
+
+  /// The long-press menu of a tab card: move it between groups, create a
+  /// new group for it, or take it back out. Private tabs stay ungrouped
+  /// (they are never persisted).
+  void _tabMenu(BrowserTab tab) {
+    final t = s.t;
+    if (tab.incognito) return;
+    showGlassMenu(context, s, items: [
+      for (final g in browser.groups.values)
+        if (g.id != tab.group)
+          GlassMenuItem(
+              icon: Icons.workspaces_rounded,
+              label: '${t.addToGroup} · ${g.name}',
+              onTap: () => browser.setTabGroup(tab.id, g.id)),
+      GlassMenuItem(
+          icon: Icons.add_rounded,
+          label: t.newGroup,
+          onTap: () => browser.newGroup(tabId: tab.id)),
+      if (tab.group.isNotEmpty)
+        GlassMenuItem(
+            icon: Icons.close_rounded,
+            label: t.removeFromGroup,
+            dividerBefore: true,
+            onTap: () => browser.setTabGroup(tab.id, '')),
+    ]);
+  }
+
+  void _groupMenu(TabGroup g) {
+    final t = s.t;
+    showGlassMenu(context, s, items: [
+      GlassMenuItem(
+          icon: Icons.edit_rounded,
+          label: t.groupName,
+          onTap: () => _renameGroup(g)),
+      GlassMenuItem(
+          icon: Icons.play_arrow_rounded,
+          label: t.openGroupTabs,
+          onTap: () {
+            final first = browser.tabs
+                .where((x) => !x.incognito && x.group == g.id)
+                .firstOrNull;
+            if (first != null) _open(first);
+          }),
+      GlassMenuItem(
+          icon: Icons.delete_outline_rounded,
+          label: t.dissolveGroup,
+          destructive: true,
+          dividerBefore: true,
+          onTap: () => browser.dissolveGroup(g.id)),
+    ]);
+  }
+
+  Future<void> _renameGroup(TabGroup g) async {
+    final t = s.t;
+    final ctrl = TextEditingController(text: g.name);
+    await showGlassSheet<void>(context, builder: (ctx, dark) {
+      final fg = Skin.fg(dark);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(t.groupName,
+                style: TextStyle(
+                    color: fg, fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              style: TextStyle(color: fg, fontSize: 16),
+              cursorColor: s.accent,
+              decoration: InputDecoration(
+                hintText: t.groupName,
+                hintStyle:
+                    TextStyle(color: Skin.secondary(dark), fontSize: 15),
+                border: InputBorder.none,
+                filled: true,
+                fillColor: fg.withValues(alpha: 0.06),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Pressable(
+              semanticLabel: t.save,
+              onTap: () {
+                browser.renameGroup(g.id, ctrl.text.trim());
+                Navigator.of(ctx).pop();
+              },
+              child: Container(
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  color: Skin.neon ? Skin.neonCyan : s.accent,
+                ),
+                child: Text(t.save,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   void _new() {
@@ -113,20 +224,24 @@ class _TabSwitcherPageState extends State<TabSwitcherPage> {
                                     : Icons.tab_rounded,
                                 _private ? t.noPrivateTabs : t.noTabs,
                                 dark)
-                            : GridView.builder(
-                                padding: EdgeInsets.fromLTRB(
-                                    14, 8, 14, 96 + bottomSafe),
-                                gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  mainAxisSpacing: 14,
-                                  crossAxisSpacing: 12,
-                                  childAspectRatio: 0.70,
-                                ),
-                                itemCount: list.length,
-                                itemBuilder: (context, i) =>
-                                    _card(list[i], dark),
-                              ),
+                            // Feature 9: normal tabs are grouped into
+                            // collapsible sections; private tabs keep the
+                            // plain grid.
+                            : (_private
+                                ? GridView.builder(
+                                    padding: EdgeInsets.fromLTRB(
+                                        14, 8, 14, 96 + bottomSafe),
+                                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 2,
+                                      mainAxisSpacing: 14,
+                                      crossAxisSpacing: 12,
+                                      childAspectRatio: 0.70,
+                                    ),
+                                    itemCount: list.length,
+                                    itemBuilder: (context, i) =>
+                                        _card(list[i], dark),
+                                  )
+                                : _groupedList(dark, bottomSafe)),
                       ),
                     ],
                   ),
@@ -248,6 +363,7 @@ class _TabSwitcherPageState extends State<TabSwitcherPage> {
     final thumb = tab.thumb;
     return Pressable(
       onTap: () => _open(tab),
+      onLongPress: () => _tabMenu(tab),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
@@ -276,6 +392,22 @@ class _TabSwitcherPageState extends State<TabSwitcherPage> {
                                   : Icons.public_rounded),
                           size: 14,
                           color: Skin.secondary(dark)),
+                      // Feature 9: the group's colored dot on the card.
+                      if (tab.group.isNotEmpty &&
+                          browser.groups.containsKey(tab.group))
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 6),
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: BrowserStore.groupColors[
+                                  browser.groups[tab.group]!.color %
+                                      BrowserStore.groupColors.length],
+                            ),
+                          ),
+                        ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(title,
@@ -324,6 +456,86 @@ class _TabSwitcherPageState extends State<TabSwitcherPage> {
           ),
         ),
       ),
+    );
+  }
+
+  /// Feature 9: grouped sections for normal tabs — ungrouped tabs first,
+  /// then one collapsible section per group (colored dot + name, tap to
+  /// collapse / expand, long-press for rename / open / dissolve).
+  Widget _groupedList(bool dark, double bottomSafe) {
+    final normal = browser.normalTabs;
+    final ungrouped =
+        normal.where((t) => t.group.isEmpty).toList();
+    final sections = <Widget>[];
+    Widget cards(List<BrowserTab> tabs) {
+      return Padding(
+        padding: const EdgeInsetsDirectional.only(bottom: 4),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 14,
+          children: [
+            for (final t in tabs)
+              SizedBox(
+                width: (MediaQuery.sizeOf(context).width - 14 * 2 - 12) / 2,
+                child: _card(t, dark),
+              ),
+          ],
+        ),
+      );
+    }
+
+    if (ungrouped.isNotEmpty) {
+      sections.add(cards(ungrouped));
+    }
+    for (final g in browser.groups.values) {
+      final members = normal.where((t) => t.group == g.id).toList();
+      if (members.isEmpty) continue;
+      final collapsed = _collapsed.contains(g.id);
+      final color = BrowserStore.groupColors[
+          g.color % BrowserStore.groupColors.length];
+      sections.add(Padding(
+        padding: const EdgeInsetsDirectional.only(top: 8, bottom: 2),
+        child: Pressable(
+          onTap: () => setState(() =>
+              collapsed ? _collapsed.remove(g.id) : _collapsed.add(g.id)),
+          onLongPress: () => _groupMenu(g),
+          child: Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(g.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Skin.fg(dark),
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800)),
+              ),
+              Text(s.t.n(members.length),
+                  style: TextStyle(
+                      color: Skin.secondary(dark),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700)),
+              Icon(
+                  collapsed
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.keyboard_arrow_up_rounded,
+                  size: 20,
+                  color: Skin.secondary(dark)),
+            ],
+          ),
+        ),
+      ));
+      if (!collapsed) sections.add(cards(members));
+    }
+    return ListView(
+      padding: EdgeInsets.fromLTRB(14, 8, 14, 96 + bottomSafe),
+      children: sections,
     );
   }
 }

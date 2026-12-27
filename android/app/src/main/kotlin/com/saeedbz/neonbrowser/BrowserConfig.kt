@@ -24,11 +24,27 @@ object BrowserConfig {
     @Volatile var passwords = true
     /** Skip third-party web fonts / social widgets, warm connections. */
     @Volatile var speedMode = true
-    /** DoH provider id (see Doh.PROVIDERS) and the user's own URL for "custom". */
+    /** DoH provider id (see Doh.PROVIDERS) and the user's own URL for "custom".
+     *  The custom URL/token is decrypted from Keystore-encrypted prefs by
+     *  [load] (see Crypto.kt); the plaintext never sits in SharedPreferences. */
     @Volatile var dohProvider = "quad9"
     @Volatile var dohCustom = ""
     /** Page hosts where tracker blocking is switched off by the user. */
     @Volatile var allowlist: Set<String> = emptySet()
+    /**
+     * Per-site overrides keyed by host (feature 7): the JSON string written
+     * by the "Site settings" sheet ({host: {js, cookies, desktop, translate}}),
+     * values true / false; a missing key inherits the global setting.
+     */
+    @Volatile var siteSettings: Map<String, Map<String, Boolean>> = emptyMap()
+
+    /** Effective per-site value for [host], or null to inherit the global one. */
+    fun siteValue(host: String, key: String): Boolean? {
+        if (host.isEmpty()) return null
+        val bare = host.removePrefix("www.")
+        val v = siteSettings[host]?.get(key) ?: siteSettings[bare]?.get(key)
+        return v
+    }
     /** Neon Extensions switched on (catalog ids, see UserScripts.kt). */
     @Volatile var userScripts: Set<String> = emptySet()
     /** Page translation (1.0.4): offer to translate pages in other languages. */
@@ -50,8 +66,27 @@ object BrowserConfig {
         passwords = prefs.getBoolean("savePasswords", true)
         speedMode = prefs.getBoolean("speedMode", true)
         dohProvider = prefs.getString("dohProvider", "quad9") ?: "quad9"
-        dohCustom = prefs.getString("dohCustom", "") ?: ""
+        // The custom DoH URL / token is kept Keystore-encrypted at rest
+        // (feature 4). One-time migration: encrypt a legacy plaintext value
+        // and wipe it; if decryption fails, fail open to no custom URL (the
+        // preset provider from dohProvider still applies).
+        var custom = ""
+        var blob = prefs.getString("dohCustomEnc", null)
+        if (blob == null) {
+            val legacy = prefs.getString("dohCustom", null)
+            if (!legacy.isNullOrEmpty()) {
+                Crypto.encrypt(legacy)?.let {
+                    blob = it
+                    prefs.edit().putString("dohCustomEnc", it).remove("dohCustom").apply()
+                }
+            }
+        }
+        if (blob != null) {
+            custom = try { Crypto.decrypt(blob) ?: "" } catch (e: Exception) { "" }
+        }
+        dohCustom = custom
         allowlist = parseList(prefs.getString("siteAllowlist", null))
+        siteSettings = parseSettings(prefs.getString("siteSettings", null))
         userScripts = parseList(prefs.getString("userScriptsEnabled", null))
         translateOffer = prefs.getBoolean("translateOffer", true)
         translateAlways = parseList(prefs.getString("translateAlways", null))
@@ -70,6 +105,28 @@ object BrowserConfig {
             out
         } catch (e: Exception) {
             emptySet()
+        }
+    }
+
+    /** {host: {js: true, cookies: false, ...}} from the site-settings JSON. */
+    private fun parseSettings(raw: String?): Map<String, Map<String, Boolean>> {
+        if (raw.isNullOrEmpty()) return emptyMap()
+        return try {
+            val root = org.json.JSONObject(raw)
+            val out = HashMap<String, Map<String, Boolean>>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val host = keys.next().trim().lowercase()
+                val obj = root.optJSONObject(host) ?: continue
+                val vals = HashMap<String, Boolean>()
+                for (k in listOf("js", "cookies", "desktop", "translate")) {
+                    if (obj.has(k)) vals[k] = obj.getBoolean(k)
+                }
+                if (vals.isNotEmpty()) out[host] = vals
+            }
+            out
+        } catch (e: Exception) {
+            emptyMap()
         }
     }
 }

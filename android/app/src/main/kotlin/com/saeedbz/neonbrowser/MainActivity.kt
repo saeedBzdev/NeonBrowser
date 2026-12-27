@@ -88,13 +88,29 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(messenger, "neon_browser/settings").setMethodCallHandler { call, result ->
             when (call.method) {
                 "getAll" -> result.success(
-                    HashMap(prefs.all.filterKeys { !it.startsWith("native_") })
+                    HashMap(
+                        prefs.all.filterKeys {
+                            !it.startsWith("native_") && it != "dohCustomEnc"
+                        }
+                    )
                 )
                 "set" -> {
                     val key = call.argument<String>("key")
                     val value = call.argument<Any>("value")
                     if (key == null || value == null || key.startsWith("native_")) {
                         result.error("BAD_ARGS", "key/value required", null)
+                    } else if (key == "dohCustom") {
+                        // Feature 4: the custom DoH URL / token is stored
+                        // Keystore-encrypted (dohCustomEnc), never in
+                        // plaintext preferences. Fail-open: if encryption is
+                        // unavailable the value is dropped and the preset
+                        // provider (dohProvider) keeps being used.
+                        val v = value.toString()
+                        val enc = if (v.isEmpty()) null else Crypto.encrypt(v)
+                        val editor = prefs.edit()
+                        if (enc != null) editor.putString("dohCustomEnc", enc)
+                        editor.remove("dohCustom").apply()
+                        result.success(true)
                     } else {
                         val editor = prefs.edit()
                         when (value) {
@@ -108,6 +124,23 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         editor.apply()
                         result.success(true)
+                    }
+                }
+                "setSecure" -> {
+                    // Feature 3: FLAG_SECURE only while the active tab is
+                    // private — recents / screenshots then show the neutral
+                    // app cover instead of the page.
+                    try {
+                        val on = call.argument<Boolean>("on") == true
+                        val w = window
+                        if (on) {
+                            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        } else {
+                            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
                     }
                 }
                 "pickWallpaper" -> pickWallpaper(result)

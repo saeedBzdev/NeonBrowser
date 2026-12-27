@@ -221,6 +221,10 @@ class AppSettings extends ChangeNotifier {
   String dohCustom = '';
   bool savePasswords = true;
   bool speedMode = true;
+  /// Feature 10: move the address bar to the bottom of the screen.
+  bool addressBarBottom = false;
+  /// Feature 7: per-site overrides (host -> {js,cookies,desktop,translate}).
+  Map<String, Map<String, bool>> siteSettings = {};
 
   /// Neon Extensions (userscripts) switched on, by catalog id. Mirrored in
   /// Kotlin BrowserConfig.userScripts.
@@ -316,6 +320,8 @@ class AppSettings extends ChangeNotifier {
     dohCustom = (m['dohCustom'] as String?) ?? dohCustom;
     savePasswords = (m['savePasswords'] as bool?) ?? savePasswords;
     speedMode = (m['speedMode'] as bool?) ?? speedMode;
+    addressBarBottom = (m['addressBarBottom'] as bool?) ?? addressBarBottom;
+    siteSettings = _decodeSiteSettings(m['siteSettings']);
     userScripts = decodeStringList(m['userScriptsEnabled']).toSet();
     translateTarget = (m['translateTarget'] as String?) ?? translateTarget;
     translateOffer = (m['translateOffer'] as bool?) ?? translateOffer;
@@ -418,6 +424,31 @@ class AppSettings extends ChangeNotifier {
       _set('savePasswords', v, () => savePasswords = v, native: true);
   void setSpeedMode(bool v) =>
       _set('speedMode', v, () => speedMode = v, native: true);
+  void setAddressBarBottom(bool v) =>
+      _set('addressBarBottom', v, () => addressBarBottom = v);
+
+  // ---- Feature 7: per-site settings ----
+
+  /// Sets (or clears, with null) one override for [host]; the value is
+  /// persisted as JSON and reloaded natively (BrowserConfig.siteSettings).
+  void setSiteSetting(String host, String key, bool? v) {
+    if (host.isEmpty) return;
+    final next = <String, Map<String, bool>>{};
+    siteSettings.forEach((h, m) => next[h] = Map<String, bool>.of(m));
+    final cur = next[host] ?? <String, bool>{};
+    if (v == null) {
+      cur.remove(key);
+    } else {
+      cur[key] = v;
+    }
+    if (cur.isEmpty) {
+      next.remove(host);
+    } else {
+      next[host] = cur;
+    }
+    _set('siteSettings', jsonEncode(next), () => siteSettings = next,
+        native: true);
+  }
   void setOnLaunch(String v) => _set('onLaunch', v, () => onLaunch = v);
   void setShortcuts(List<Shortcut> list) => _set(
       'shortcuts',
@@ -516,6 +547,28 @@ Map<String, bool> _decodeBoolMap(Object? raw) {
   return {};
 }
 
+/// Feature 7: {host: {js/cookies/desktop/translate: bool}} from the JSON
+/// string written by the Site settings sheet (and read natively, too).
+Map<String, Map<String, bool>> _decodeSiteSettings(Object? raw) {
+  Object? data = raw;
+  if (data is String && data.isNotEmpty) {
+    try {
+      data = jsonDecode(data);
+    } catch (_) {
+      return {};
+    }
+  }
+  if (data is! Map) return {};
+  return {
+    for (final e in data.entries)
+      if (e.value is Map)
+        '${e.key}': {
+          for (final v in (e.value as Map).entries)
+            if (v.value is bool) '${v.key}': v.value as bool
+        }
+  };
+}
+
 List<String> decodeStringList(Object? raw) {
   if (raw is String && raw.isNotEmpty) {
     try {
@@ -554,6 +607,12 @@ class BrowserTab {
   String translateState = '';
   /// Detected source language of the translated page ('' if unknown).
   String translateSource = '';
+  /// Feature 1: the tab's WebView crashed; the UI shows an error card and
+  /// [gen] is bumped when a fresh WebView replaces it (recreate).
+  bool crashed = false;
+  int gen = 0;
+  /// Feature 9: id of the tab group this tab belongs to ('' = none).
+  String group = '';
 
   BrowserTab(
       {required this.id,
@@ -567,7 +626,7 @@ class BrowserTab {
   bool get secure => url.startsWith('https://');
 
   Map<String, Object?> toJson() =>
-      {'id': id, 'url': home ? '' : url, 'title': title, 'desktop': desktop};
+      {'id': id, 'url': home ? '' : url, 'title': title, 'desktop': desktop, 'group': group};
 }
 
 class PageEntry {
@@ -599,6 +658,22 @@ String displayHost(String url) {
   return h.startsWith('www.') ? h.substring(4) : h;
 }
 
+class TabGroup {
+  final String id;
+  String name;
+  int color; // index into BrowserStore.groupColors
+  TabGroup(this.id, this.name, this.color);
+
+  Map<String, Object?> toJson() => {'id': id, 'n': name, 'c': color};
+  static TabGroup? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    return TabGroup(id, (raw['n'] as String?) ?? id,
+        (raw['c'] as num?)?.toInt() ?? 0);
+  }
+}
+
 class BrowserStore extends ChangeNotifier {
   final List<BrowserTab> tabs = [];
   int currentId = -1;
@@ -607,6 +682,18 @@ class BrowserStore extends ChangeNotifier {
   final List<PageEntry> bookmarks = [];
   int totalBlocked = 0;
   bool privateSupported = true;
+  /// Feature 9: tab groups (normal tabs only; private tabs are never
+  /// persisted, so they stay ungrouped).
+  final Map<String, TabGroup> groups = {};
+  int _nextGroupId = 1;
+  static const groupColors = [
+    Color(0xFF0A84FF),
+    Color(0xFF30D158),
+    Color(0xFFFF9F0A),
+    Color(0xFFBF5AF2),
+    Color(0xFFFF375F),
+    Color(0xFF64D2FF),
+  ];
 
   /// Per-tab page events the screen reacts to (scroll, find, menus...).
   final events = StreamController<Map<String, Object?>>.broadcast();
@@ -646,6 +733,8 @@ class BrowserStore extends ChangeNotifier {
               url: (e['url'] as String?) ?? '',
               title: (e['title'] as String?) ?? '',
               desktop: (e['desktop'] as bool?) ?? false));
+          final g = e['group'];
+          if (g is String) tabs.last.group = g;
         }
       } catch (_) {
         tabs.clear();
@@ -654,6 +743,21 @@ class BrowserStore extends ChangeNotifier {
     for (final t in tabs) {
       if (t.id >= _nextId) _nextId = t.id + 1;
     }
+    groups.clear();
+    final rawGroups = m['tabGroups'];
+    if (rawGroups is String && rawGroups.isNotEmpty) {
+      try {
+        for (final e in jsonDecode(rawGroups) as List) {
+          final g = TabGroup.fromJson(e);
+          if (g != null) groups[g.id] = g;
+        }
+      } catch (_) {}
+    }
+    // Drop group memberships whose group no longer exists.
+    tabs.forEach((t) {
+      if (t.group.isNotEmpty && !groups.containsKey(t.group)) t.group = '';
+    });
+    _nextGroupId = groups.length + 1;
     currentId = (m['currentTab'] as num?)?.toInt() ?? -1;
     if (byId(currentId) == null) {
       currentId = tabs.isEmpty ? -1 : tabs.last.id;
@@ -687,6 +791,8 @@ class BrowserStore extends ChangeNotifier {
     // Private tabs are never written to disk.
     SettingsBridge.save(
         'tabs', jsonEncode(normalTabs.map((t) => t.toJson()).toList()));
+    SettingsBridge.save('tabGroups',
+        jsonEncode(groups.values.map((g) => g.toJson()).toList()));
     final cur = current;
     SettingsBridge.save(
         'currentTab', cur != null && !cur.incognito ? cur.id : -1);
@@ -785,6 +891,46 @@ class BrowserStore extends ChangeNotifier {
 
   void removeBookmark(PageEntry e) {
     bookmarks.remove(e);
+    notifyListeners();
+    _persistSoon();
+  }
+
+  // ---- Feature 9: tab groups ----
+
+  /// Creates a group and optionally puts [tabId] in it. Groups only apply
+  /// to normal tabs; assigning a private tab is ignored.
+  TabGroup newGroup({String? name, int? tabId}) {
+    final g = TabGroup('g${_nextGroupId++}', name ?? 'Group ${_nextGroupId - 1}',
+        groups.length % groupColors.length);
+    groups[g.id] = g;
+    if (tabId != null) setTabGroup(tabId, g.id);
+    notifyListeners();
+    _persistSoon();
+    return g;
+  }
+
+  void setTabGroup(int tabId, String groupId) {
+    final tab = byId(tabId);
+    if (tab == null || tab.incognito) return;
+    tab.group = (groupId.isEmpty || !groups.containsKey(groupId)) ? '' : groupId;
+    notifyListeners();
+    _persistSoon();
+  }
+
+  void renameGroup(String groupId, String name) {
+    final g = groups[groupId];
+    if (g == null) return;
+    g.name = name.isEmpty ? g.name : name;
+    notifyListeners();
+    _persistSoon();
+  }
+
+  /// Removes the group; its tabs stay open, ungrouped.
+  void dissolveGroup(String groupId) {
+    if (groups.remove(groupId) == null) return;
+    tabs.forEach((t) {
+      if (t.group == groupId) t.group = '';
+    });
     notifyListeners();
     _persistSoon();
   }
@@ -903,6 +1049,15 @@ class BrowserStore extends ChangeNotifier {
         tab.blocked = count;
         notifyListeners();
         _persistSoon();
+      case 'crashed':
+        // Feature 1: this tab's renderer died. Only this tab shows an
+        // error card; the store keeps every other tab running.
+        if (tab == null) return;
+        tab.crashed = true;
+        tab.loading = false;
+        tab.progress = 100;
+        notifyListeners();
+        events.add(e);
       default:
         events.add(e);
     }

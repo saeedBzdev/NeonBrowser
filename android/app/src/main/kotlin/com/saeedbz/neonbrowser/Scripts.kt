@@ -642,4 +642,72 @@ else setTimeout(__nGo, 0);
   }).catch(function(){ try { B.saveData(T, N, '', ''); } catch (e) {} });
 })($url, $bridge, $token, $name);
 """
+    /**
+     * Ad-gap hiding + cookie banners (1.1.0), injected at document start
+     * only while tracker blocking is on. Fails open: everything is wrapped
+     * in try/catch and its work is capped, so a page that defeats the
+     * heuristics just looks unchanged. Hides leftover empty ad containers
+     * whose contents were removed by the blocker, and hides common
+     * cookie-consent banners (nothing is ever clicked, so no consent is
+     * fabricated on the user's behalf).
+     */
+    const val AD_GAP_CLEANUP = """
+(function(){
+try {
+if (window.__neonAdGap) return; window.__neonAdGap = true;
+var cleaned = 0, banners = 0;
+var AD_PAT = /(^|[\s_\-])(ad|ads|advert|adslot|adsbygoogle|dfp|gpt|doubleclick|banner|sponsor|taboola|outbrain|ad-unit|adbox)([\s_\-]|$)/i;
+function emptyBox(el){
+  if (!el || el.nodeType !== 1) return false;
+  var r = el.getBoundingClientRect();
+  if (r.width < 60 || r.height < 40 || r.height > window.innerHeight) return false;
+  if (el.querySelector('a[href],img,iframe:not([src*="doubleclick"]):not([src*="googlesyndication"]),video,canvas,button,input,li,p,h1,h2,h3,h4')) return false;
+  return (el.innerText || '').trim().length < 20;
+}
+function sweep(){
+  if (cleaned > 60) return;
+  var els = document.querySelectorAll('div,aside,section,ins');
+  for (var i = 0; i < els.length; i++) {
+    var el = els[i];
+    if (el.getAttribute('data-nag')) continue;
+    var cls = (el.className && typeof el.className === 'string') ? el.className : '';
+    var id = el.id || '';
+    if (!AD_PAT.test(cls) && !AD_PAT.test(id)) continue;
+    if (emptyBox(el)) { el.setAttribute('data-nag','1'); el.style.setProperty('display','none','important'); cleaned++; if (cleaned > 60) break; }
+  }
+}
+var COOKIE_PAT = /(cookie|consent|gdpr|privacy[-_]?notice|cmp|onetrust|usercentrics|cookiebot|didomi)/i;
+function dismissBanners(){
+  if (banners > 6) return;
+  var els = document.querySelectorAll('div,section,aside,dialog,iframe');
+  for (var i = 0; i < els.length; i++) {
+    var el = els[i];
+    if (el.getAttribute('data-nag')) continue;
+    var cls = (el.className && typeof el.className === 'string') ? el.className : '';
+    var id = el.id || '';
+    if (!COOKIE_PAT.test(cls) && !COOKIE_PAT.test(id)) continue;
+    var r = el.getBoundingClientRect();
+    if (r.width < 120 || r.height < 40) continue;
+    // Hiding the banner counts as a refusal: no accept button is pressed.
+    el.setAttribute('data-nag','1');
+    el.style.setProperty('display','none','important');
+    banners++;
+    if (banners > 6) break;
+  }
+}
+var tick = 0;
+var iv = setInterval(function(){
+  try { sweep(); dismissBanners(); } catch (e) {}
+  if (++tick > 10 || (cleaned > 60 && banners > 6)) { clearInterval(iv); return; }
+}, 900);
+try {
+  var mo = new MutationObserver(function(m){
+    if (++tick > 40) { mo.disconnect(); return; }
+    try { sweep(); dismissBanners(); } catch (e) {}
+  });
+  mo.observe(document.documentElement || document, {childList: true, subtree: true});
+} catch (e) {}
+} catch (e) {}
+})();
+"""
 }

@@ -599,4 +599,33 @@ class Strings {
   String get translatePrivacyHint => _p(
       'Translation uses Google Translate. Page text is sent to Google only when a page is translated (when you tap Translate, or for a language you set to always translate). Private tabs are never translated automatically; YouTube pages are not translated.',
       'ترجمه با Google Translate انجام می‌شود. متن صفحه فقط هنگام ترجمه به گوگل فرستاده می‌شود (وقتی «ترجمه» را بزنی یا برای زبانی که همیشه ترجمه می‌شود). زبانه‌های خصوصی هیچ‌وقت خودکار ترجمه نمی‌شوند و صفحه‌های یوتیوب ترجمه نمی‌شوند.');
+
+  // ---- 1.1.0 features ----
+  /// Feature 1: crashed tab error card (Reload reuses the common [reload]).
+  String get tabCrashed => _p('This page crashed', 'این صفحه خراب شد');
+  String get tabCrashedBody => _p(
+      'Only this tab was affected; your other tabs are still running.',
+      'فقط همین زبانه دچار مشکل شده؛ بقیه زبانه‌ها به کار خود ادامه می‌دهند.');
+  String get reloadFailed => _p('Could not reload', 'بارگذاری دوباره ممکن نشد');
+  /// Feature 5: tracker list auto-update status.
+  String get blocklistUpdated =>
+      _p('Tracker list updated', 'به‌روزرسانی فهرست ردیاب‌ها');
+  String get never => _p('Never', 'هرگز');
+  /// Feature 7: per-site settings sheet (JS / cookies / desktop / translate).
+  String get siteJs => _p('JavaScript', 'جاوااسکریپت');
+  String get siteDefault => _p('Default', 'پیش‌فرض');
+  String get siteReset => _p('Reset for this site', 'بازنشانی برای این سایت');
+  /// Feature 8: "Add to Home screen".
+  String get addToHome => _p('Add to Home screen', 'افزودن به صفحه اصلی');
+  String get addedHome => _p('Added to Home screen', 'به صفحه اصلی اضافه شد');
+  /// Feature 9: tab groups.
+  String get addToGroup => _p('Add to group', 'افزودن به گروه');
+  String get newGroup => _p('New group', 'گروه جدید');
+  String get removeFromGroup => _p('Remove from group', 'حذف از گروه');
+  String get groupName => _p('Group name', 'نام گروه');
+  String get dissolveGroup => _p('Dissolve group', 'منحل کردن گروه');
+  String get openGroupTabs => _p('Open group tabs', 'بازکردن زبانه‌های گروه');
+  /// Feature 10: bottom address bar.
+  String get addressBarBottom =>
+      _p('Address bar at bottom', 'نوار آدرس در پایین');
 }

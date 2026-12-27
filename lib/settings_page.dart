@@ -20,6 +20,7 @@ class _SettingsPageState extends State<SettingsPage>
   String _version = '';
   String _engine = '';
   int _blocklist = 0;
+  int _blocklistUpdated = 0;
   bool _darkeningSupported = true;
   Map<String, Object?> _vpn = {};
   Timer? _vpnPoll;
@@ -38,6 +39,13 @@ class _SettingsPageState extends State<SettingsPage>
       });
       WebBridge.blocklistSize().then((n) {
         if (mounted) setState(() => _blocklist = n);
+      });
+      WebBridge.blocklistInfo().then((info) {
+        if (!mounted) return;
+        setState(() {
+          _blocklist = (info['size'] as num?)?.toInt() ?? _blocklist;
+          _blocklistUpdated = (info['lastUpdate'] as num?)?.toInt() ?? 0;
+        });
       });
       WebBridge.darkeningSupported().then((v) {
         if (mounted) setState(() => _darkeningSupported = v);
@@ -167,12 +175,25 @@ class _SettingsPageState extends State<SettingsPage>
         _switchRow(Icons.manage_search_rounded, t.suggestions, fg, dark,
             s.suggestions, s.setSuggestions, GlassPalette.amber,
             hint: t.suggestionsHint),
+        _divider(dark),
+        // Feature 10: optional bottom address bar.
+        _switchRow(Icons.swap_vert_rounded, t.addressBarBottom, fg, dark,
+            s.addressBarBottom, s.setAddressBarBottom, GlassPalette.blue),
       ]),
       const SizedBox(height: 16),
       _group(t.privacy, dark, [
         _switchRow(Icons.shield_rounded, t.blockTrackers, fg, dark,
             s.blockTrackers, s.setBlockTrackers, GlassPalette.indigo,
             hint: t.blockTrackersHint(_blocklist)),
+        _divider(dark),
+        // Feature 5: weekly auto-update status of the tracker list.
+        _row(Icons.update_rounded, t.blocklistUpdated, fg, dark,
+            colors: GlassPalette.teal,
+            trailing: _value(
+                _blocklistUpdated == 0
+                    ? t.never
+                    : _formatDate(_blocklistUpdated),
+                dark)),
         _divider(dark),
         _switchRow(Icons.https_rounded, t.httpsOnly, fg, dark, s.httpsOnly,
             s.setHttpsOnly, GlassPalette.green,
@@ -936,6 +957,13 @@ class _SettingsPageState extends State<SettingsPage>
               size: 22, color: Skin.secondary(dark).withValues(alpha: 0.7)),
       ],
     );
+  }
+
+  /// Feature 5: "day.month.year" of the last blocklist auto-update.
+  String _formatDate(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final two = (int v) => v.toString().padLeft(2, '0');
+    return '${two(d.day)}.${two(d.month)}.${d.year}';
   }
 
   Widget _badge(String label, bool dark) {

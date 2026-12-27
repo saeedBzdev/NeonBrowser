@@ -56,6 +56,8 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   /// "Translate this page?" offer for the current page of a tab.
   _TrOffer? _trOffer;
+  /// Feature 8: the launcher supports pinned home-screen shortcuts.
+  bool _shortcutOk = false;
   double _scrollAcc = 0;
   StreamSubscription<Map<String, Object?>>? _events;
 
@@ -75,6 +77,11 @@ class _BrowserScreenState extends State<BrowserScreen>
         }
       }
     });
+    WebBridge.shortcutSupported().then((v) {
+      if (mounted) setState(() => _shortcutOk = v);
+    });
+    // A restored session can start on a private tab.
+    WebBridge.setSecure(_tab?.incognito == true);
   }
 
   @override
@@ -95,7 +102,13 @@ class _BrowserScreenState extends State<BrowserScreen>
   BrowserTab? get _tab => browser.current;
 
   void _onBrowser() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    // Feature 3: FLAG_SECURE only while the active tab is private, so the
+    // recents thumbnail / screenshots of private browsing show the app's
+    // neutral cover instead of the page. Fail-open: the call is a no-op
+    // when the channel is unavailable.
+    WebBridge.setSecure(_tab?.incognito == true);
   }
 
   void _onFocus() {
@@ -197,6 +210,8 @@ class _BrowserScreenState extends State<BrowserScreen>
         _toast(context, t.downloadFailed);
       case 'noApp':
         if (isCurrent) _toast(context, t.noApp);
+      case 'crashed':
+        setState(() {});
       case 'fullscreen':
         setState(() => _fullscreen = e['on'] == true);
       case 'openUrl':
@@ -758,6 +773,16 @@ class _BrowserScreenState extends State<BrowserScreen>
               WebBridge.setDesktop(tab.id, tab.desktop);
               browser.persistNow();
             }),
+        // Feature 8: pin the site as a home-screen web app (hidden when
+        // the launcher doesn't support pinned shortcuts — fail-open).
+        if (_shortcutOk)
+          GlassMenuItem(
+              icon: Icons.add_to_home_screen_rounded,
+              label: t.addToHome,
+              onTap: () async {
+                final ok = await WebBridge.addToHomeScreen(tab.url, tab.title);
+                if (mounted) _toast(context, ok ? t.addedHome : t.addToHome);
+              }),
         GlassMenuItem(
             icon: Icons.ios_share_rounded,
             label: t.share,
@@ -1132,12 +1157,163 @@ class _BrowserScreenState extends State<BrowserScreen>
                         color: Skin.secondary(dark),
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600)),
+                // Feature 7: per-site overrides for the CURRENT site.
+                const SizedBox(height: 12),
+                _siteRow(dark, t.siteJs, 'js', host,
+                    global: s.javascript, on: () => WebBridge.reload(tab.id)),
+                _siteRow(dark, t.thirdPartyCookies, 'cookies', host,
+                    global: !s.blockThirdPartyCookies,
+                    on: () => WebBridge.reload(tab.id)),
+                _siteRow(dark, t.desktopSite, 'desktop', host,
+                    global: false, on: () => WebBridge.reload(tab.id)),
+                _siteRow(dark, t.translatePage, 'translate', host,
+                    global: s.translateOffer, on: null),
+                if ((s.siteSettings[host] ?? {}).isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Pressable(
+                      semanticLabel: t.siteReset,
+                      onTap: () {
+                        final keys =
+                            (s.siteSettings[host] ?? {}).keys.toList();
+                        for (final k in keys) {
+                          s.setSiteSetting(host, k, null);
+                        }
+                        WebBridge.applySettings();
+                        WebBridge.reload(tab.id);
+                      },
+                      child: Glass(
+                        dark: dark,
+                        radius: 16,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        child: Center(
+                          child: Text(t.siteReset,
+                              style: TextStyle(
+                                  color: Skin.secondary(dark),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           );
         },
       );
     });
+  }
+
+  /// One per-site override row: tap cycles default -> on -> off -> default.
+  /// [on] (optional) refreshes the page after a change that needs a reload.
+  Widget _siteRow(bool dark, String label, String key, String host,
+      {required bool global, VoidCallback? on}) {
+    final t = s.t;
+    final fg = Skin.fg(dark);
+    final cur = s.siteSettings[host]?[key];
+    final value = cur ?? global;
+    final status = cur == null
+        ? '${t.siteDefault} · ${value ? t.on : t.off}'
+        : (value ? t.on : t.off);
+    return Glass(
+      dark: dark,
+      radius: 20,
+      padding: const EdgeInsetsDirectional.only(start: 14, end: 8),
+      child: InkWell(
+        onTap: () {
+          // default -> true -> false -> default
+          s.setSiteSetting(host, key,
+              cur == null ? true : (cur ? false : null));
+          on?.call();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(label,
+                    style: TextStyle(
+                        color: fg, fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+              Text(status,
+                  style: TextStyle(
+                      color: cur == null
+                          ? Skin.secondary(dark)
+                          : (Skin.neon ? Skin.neonCyan : s.accent),
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---- Feature 1: crashed tab ----
+
+  Future<void> _recreateTab(BrowserTab tab) async {
+    final st = await WebBridge.recreate(tab.id, tab.url);
+    if (!mounted) return;
+    setState(() {
+      tab.crashed = false;
+      tab.gen++;
+      tab.loading = st != null;
+      tab.progress = st == null ? 100 : 5;
+    });
+    if (st == null) _toast(context, s.t.reloadFailed);
+  }
+
+  Widget _crashCard(bool dark, BrowserTab tab) {
+    final t = s.t;
+    final fg = Skin.fg(dark);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Glass(
+          dark: dark,
+          radius: 24,
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GlassIcon(icon: Icons.error_outline_rounded,
+                  colors: GlassPalette.red, size: 46),
+              const SizedBox(height: 12),
+              Text(t.tabCrashed,
+                  style: TextStyle(
+                      color: fg, fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              Text(t.tabCrashedBody,
+                  style: TextStyle(
+                      color: Skin.secondary(dark),
+                      fontSize: 13.5,
+                      height: 1.4,
+                      fontWeight: FontWeight.w500)),
+              const SizedBox(height: 14),
+              Pressable(
+                semanticLabel: t.reload,
+                onTap: () => _recreateTab(tab),
+                child: Container(
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(22),
+                    color: Skin.neon ? Skin.neonCyan : s.accent,
+                  ),
+                  child: Text(t.reload,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   // ---- Find in page ----
@@ -1191,9 +1367,14 @@ class _BrowserScreenState extends State<BrowserScreen>
                 onMoved: () {
                   if (mounted) setState(() {});
                 })
-            : RepaintBoundary(
-                child:
-                    WebSurface(key: ValueKey('surface-${tab.id}'), tab: tab));
+            : tab.crashed
+                // Feature 1: this tab's WebView died — an in-tab glass error
+                // card; every other tab and the app keep running.
+                ? _crashCard(dark, tab)
+                : RepaintBoundary(
+                    child: WebSurface(
+                        key: ValueKey('surface-${tab.id}-${tab.gen}'),
+                        tab: tab));
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dark
           ? SystemUiOverlayStyle.light.copyWith(
@@ -1217,7 +1398,12 @@ class _BrowserScreenState extends State<BrowserScreen>
                 final c = (_editing || _finding || blank || below)
                     ? 0.0
                     : _collapse.value.clamp(0.0, 1.0);
-                final pageTop = below ? top + _barFull : 0.0;
+                // Feature 10: with the address bar at the bottom, "page below
+                // bar" shortens the page from the bottom edge instead.
+                final bottomBar = s.addressBarBottom && !blank && !_fullscreen;
+                final pageTop = below && !bottomBar ? top + _barFull : 0.0;
+                final pageBottom =
+                    below && bottomBar ? _barFull + mq.padding.bottom : 0.0;
                 // The page keeps one height and slides under the bar as it
                 // collapses (no WebView resize per frame).
                 // Edge to edge: the page runs under the status bar and the
@@ -1237,7 +1423,9 @@ class _BrowserScreenState extends State<BrowserScreen>
                         left: 0,
                         right: 0,
                         top: pageTop,
-                        height: pageH - pageTop < 0 ? 0 : pageH - pageTop,
+                        height: pageH - pageTop - pageBottom < 0
+                            ? 0
+                            : pageH - pageTop - pageBottom,
                         child: page,
                       ),
                     if (!blank && !_fullscreen)
@@ -1278,7 +1466,15 @@ class _BrowserScreenState extends State<BrowserScreen>
                       Positioned(
                         left: 0,
                         right: 0,
-                        top: 0,
+                        // Feature 10: the bar docks at the bottom when the
+                        // setting is on; while editing it rides above the
+                        // keyboard (no overlap).
+                        top: bottomBar && !_finding ? null : 0,
+                        bottom: bottomBar && !_finding
+                            ? (_editing
+                                ? mq.viewInsets.bottom
+                                : mq.padding.bottom)
+                            : null,
                         child: _finding
                             ? _findBar(dark)
                             : _topBar(dark, tab, top, c, blank),
@@ -1358,7 +1554,7 @@ class _BrowserScreenState extends State<BrowserScreen>
         final full = box.maxWidth - (_editing ? 0 : 3 * side);
         final compact = (box.maxWidth * 0.56).clamp(150.0, 230.0);
         final pillW = ui.lerpDouble(full, compact, c)!;
-        return SizedBox(
+        Widget bar = SizedBox(
           height: rowH,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1407,8 +1603,42 @@ class _BrowserScreenState extends State<BrowserScreen>
             ],
           ),
         );
+        // Feature 11: horizontal swipe on the bar switches to the
+        // previous / next tab, swipe down reloads. Only when the address
+        // field is NOT focused, so text editing is never affected (the
+        // field's own gestures win while editing).
+        if (!_editing && !blank) {
+          bar = GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragEnd: (d) => _barSwipeTab(d.primaryVelocity ?? 0),
+            onVerticalDragEnd: (d) {
+              final dy = d.velocity.pixelsPerSecond.dy;
+              if (dy > 500 &&
+                  dy.abs() >
+                      (d.velocity.pixelsPerSecond.dx.abs() * 1.2)) {
+                final t2 = _tab;
+                if (t2 != null && !t2.isBlank) WebBridge.reload(t2.id);
+              }
+            },
+            child: bar,
+          );
+        }
+        return bar;
       }),
     );
+  }
+
+  /// Feature 11a: a quick horizontal fling on the bar moves to the
+  /// previous / next tab (RTL aware).
+  void _barSwipeTab(double velocity) {
+    if (velocity.abs() < 250 || browser.tabs.length < 2) return;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final forward = rtl ? velocity < 0 : velocity > 0;
+    final i = browser.tabs.indexWhere((t) => t.id == browser.currentId);
+    if (i < 0) return;
+    final next = forward ? i + 1 : i - 1;
+    if (next < 0 || next >= browser.tabs.length) return;
+    browser.select(browser.tabs[next].id);
   }
 
   Widget _sideSlot(

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Feature 2: a private browser's tabs, history, cookies, saved passwords
+     and settings must never be copied to a cloud backup. allowBackup=false
+     already disables auto backup; this explicit (empty) backup-content rule
+     makes the intent clear for devices that still surface backup UIs. -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>

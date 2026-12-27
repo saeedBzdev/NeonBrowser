@@ -74,6 +74,23 @@ class WebBridge {
   static Future<void> translateRestore(int id) =>
       _call<Object?>('translateRestore', {'id': id});
   static Future<void> applySettings() => _call<Object?>('applySettings');
+  /// Feature 3: FLAG_SECURE on the activity while the active tab is private.
+  static Future<void> setSecure(bool on) =>
+      _call<Object?>('setSecure', {'on': on});
+  /// Feature 1: rebuild a crashed tab's WebView at [url] (Dart's copy).
+  static Future<Map<Object?, Object?>?> recreate(int id, String url) =>
+      _call<Map<Object?, Object?>>('recreate', {'id': id, 'url': url});
+  /// Feature 5: blocklist size + last auto-update (ms epoch, 0 = never).
+  static Future<Map<String, Object?>> blocklistInfo() async {
+    final raw = await _call<Map<Object?, Object?>>('blocklistInfo');
+    return raw?.map((k, v) => MapEntry('$k', v)) ?? {};
+  }
+  /// Feature 8: home-screen shortcuts supported by the launcher.
+  static Future<bool> shortcutSupported() async =>
+      (await _call<bool>('shortcutSupported')) ?? false;
+  static Future<bool> addToHomeScreen(String url, String title) async =>
+      (await _call<bool>('addToHomeScreen', {'url': url, 'title': title})) ??
+      false;
   static Future<void> clearAll() => _call<Object?>('clearAll');
   static Future<bool> exitFullscreen() async =>
       (await _call<bool>('exitFullscreen')) ?? false;
@@ -158,7 +175,7 @@ class WebSurface extends StatelessWidget {
       return const SizedBox.expand();
     }
     return AndroidView(
-      key: ValueKey('web-${tab.id}'),
+      key: ValueKey('web-${tab.id}-${tab.gen}'),
       viewType: WebBridge.viewType,
       layoutDirection: TextDirection.ltr,
       creationParams: <String, Object?>{
