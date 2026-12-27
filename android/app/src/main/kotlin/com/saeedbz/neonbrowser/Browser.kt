@@ -284,31 +284,125 @@ object Browser {
 
     /**
      * Pins the site as a home-screen shortcut that opens WebAppActivity
-     * (a chrome-less fullscreen WebView). Returns false (Dart then hides
-     * the menu item) when the launcher doesn't support pinned shortcuts.
+     * (a chrome-less fullscreen WebView). Uses the site's own icon and name
+     * (apple-touch-icon / icon link / favicon, then the Google favicon service
+     * as a fallback) so the result looks like a real Chrome-style web app, not
+     * a browser shortcut. Returns false (Dart then hides the menu item) when
+     * the launcher doesn't support pinned shortcuts. Network work happens on a
+     * background thread; the channel result fires when pinning is attempted.
      */
-    private fun addToHomeScreen(act: MainActivity, url: String, title: String): Boolean {
-        if (!url.startsWith("http")) return false
-        return try {
-            val name = title.ifEmpty { Uri.parse(url).host?.ifEmpty { null } ?: "NeonBrowser" }
-            val intent = Intent(act, WebAppActivity::class.java)
-                .setAction(Intent.ACTION_VIEW)
-                .putExtra("url", url)
-            val shortcut = androidx.core.content.pm.ShortcutInfoCompat.Builder(act, "webapp_$url")
-                .setShortLabel(name.take(30))
-                .setLongLabel(name.take(60))
-                .setIcon(
-                    androidx.core.graphics.drawable.IconCompat.createWithResource(
-                        act, R.mipmap.ic_launcher
-                    )
-                )
-                .setIntent(intent)
-                .build()
-            androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(act, shortcut, null)
-        } catch (e: Exception) {
-            android.util.Log.w("NeonBrowser", "pin shortcut failed", e)
-            false
+    private fun addToHomeScreen(act: MainActivity, url: String, title: String, result: MethodChannel.Result) {
+        if (!url.startsWith("http")) {
+            result.success(false)
+            return
         }
+        val host = try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" }
+        Thread {
+            val icon = siteIcon(act, url, host)
+            val name = title.ifEmpty { host.ifEmpty { "NeonBrowser" } }
+            val ok = try {
+                val intent = Intent(act, WebAppActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .putExtra("url", url)
+                val builder = androidx.core.content.pm.ShortcutInfoCompat.Builder(act, "webapp_$url")
+                    .setShortLabel(name.take(30))
+                    .setLongLabel(name.take(60))
+                    .setIntent(intent)
+                builder.setIcon(
+                    if (icon != null) androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon)
+                    else androidx.core.graphics.drawable.IconCompat.createWithResource(act, R.mipmap.ic_launcher)
+                )
+                androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(act, builder.build(), null)
+            } catch (e: Exception) {
+                android.util.Log.w("NeonBrowser", "pin shortcut failed", e)
+                false
+            }
+            act.runOnUiThread { result.success(ok) }
+        }.start()
+    }
+
+    /**
+     * The site's own icon as a square ~192px bitmap, or null when nothing was
+     * found/downloaded (the launcher icon is used then). Never throws.
+     */
+    private fun siteIcon(act: MainActivity, url: String, host: String): android.graphics.Bitmap? {
+        return try {
+            val candidates = mutableListOf<Pair<Int, String>>()
+        // 1) icons declared in the page head (apple-touch-icon first — highest quality)
+        try {
+            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 6000; conn.readTimeout = 6000
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) NeonBrowser")
+            conn.instanceFollowRedirects = true
+            if (conn.responseCode in 200..299) {
+                val stream = conn.inputStream
+                val head = ByteArray(262144)
+                var off = 0
+                while (off < head.size) {
+                    val n = stream.read(head, off, head.size - off)
+                    if (n < 0) break
+                    off += n
+                }
+                stream.close()
+                val html = String(head, 0, off, Charsets.UTF_8)
+                val re = Regex(
+                    "<link[^>]+rel=[\"'][^\"']*(apple-touch-icon|icon)[^\"']*[\"'][^>]*>",
+                    RegexOption.IGNORE_CASE
+                )
+                for (m in re.findAll(html).take(8)) {
+                    val tag = m.value
+                    val href = Regex("href=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+                        .find(tag)?.groupValues?.get(1) ?: continue
+                    // prefer apple-touch / large icons over tiny 16px ones
+                    val prio = if (tag.contains("apple-touch", true)) 0
+                        else if (tag.contains("192", true) || tag.contains("180", true)) 1 else 2
+                    candidates.add(prio to absoluteUrl(url, href))
+                }
+                candidates.sortBy { it.first }
+            }
+            conn.disconnect()
+        } catch (e: Exception) { }
+        // 2) origin favicon.ico, 3) Google favicon service (always renders something)
+        candidates.add(3 to "https://$host/favicon.ico")
+        candidates.add(4 to "https://www.google.com/s2/favicons?domain=$host&sz=192")
+        candidates.sortedBy { it.first }.forEach { (_, u) ->
+            val bmp = downloadBitmap(u) ?: return@forEach
+            if (bmp.width >= 48) return squareIcon(bmp)
+        }
+        null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun absoluteUrl(base: String, href: String): String = try {
+        java.net.URL(java.net.URL(base), href).toString()
+    } catch (e: Exception) { href }
+
+    private fun downloadBitmap(url: String): android.graphics.Bitmap? = try {
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 6000; conn.readTimeout = 6000
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) NeonBrowser")
+        val bmp = if (conn.responseCode in 200..299) {
+            android.graphics.BitmapFactory.decodeStream(conn.inputStream)
+        } else null
+        conn.disconnect()
+        bmp
+    } catch (e: Exception) { null }
+
+    /** Squares [src] onto a white rounded canvas at 192px (icons with padding look right). */
+    private fun squareIcon(src: android.graphics.Bitmap): android.graphics.Bitmap {
+        val size = 192
+        val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        c.drawColor(android.graphics.Color.WHITE)
+        val pad = if (src.width >= 96) 8 else 24
+        val side = size - 2 * pad
+        val scaled = android.graphics.Bitmap.createScaledBitmap(
+            src, side, side, true
+        )
+        c.drawBitmap(scaled, pad.toFloat(), pad.toFloat(), null)
+        return out
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -413,13 +507,13 @@ object Browser {
                 )
                 // Feature 8: pin the current site as a home-screen web app.
                 "shortcutSupported" -> result.success(shortcutSupported(act))
-                "addToHomeScreen" -> result.success(
+                "addToHomeScreen" ->
                     addToHomeScreen(
                         act,
                         call.argument<String>("url") ?: "",
-                        call.argument<String>("title") ?: ""
+                        call.argument<String>("title") ?: "",
+                        result
                     )
-                )
                 "privateSupported" -> result.success(privateProfilesSupported)
                 "darkeningSupported" -> result.success(
                     WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
