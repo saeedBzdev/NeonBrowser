@@ -7,7 +7,6 @@ import android.view.Window
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.OnBackPressedCallback
 
 /**
  * Feature 8: a lightweight, chrome-less fullscreen WebView for sites the
@@ -65,21 +64,20 @@ class WebAppActivity : android.app.Activity() {
                     return true
                 }
             }
-            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    val v = webView
-                    if (v != null && v.canGoBack()) {
-                        v.goBack()
-                    } else {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
-                }
-            })
             wv.loadUrl(url)
         } catch (e: Exception) {
             // Fail-open: an unusable WebView still closes cleanly.
             finish()
+        }
+    }
+
+    override fun onBackPressed() {
+        // Back goes back in the web history; with nothing behind, close the app view.
+        val v = webView
+        if (v != null && v.canGoBack()) {
+            v.goBack()
+        } else {
+            super.onBackPressed()
         }
     }
 
