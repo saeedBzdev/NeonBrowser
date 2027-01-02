@@ -926,19 +926,29 @@ class _BrowserScreenState extends State<BrowserScreen>
   /// (cookies, cache, site storage, history); bookmarks / downloads /
   /// settings stay.
   Future<void> _logout() async {
+    if (_loggingOut) return;
     final t = s.t;
     final ok = await showGlassConfirm(context, s,
         title: t.logout, body: t.logoutBody, confirmLabel: t.logoutConfirm);
     if (!ok) return;
-    _addressFocus.unfocus();
-    _closeFind();
-    await browser.logout();
-    if (mounted) {
-      HapticFeedback.mediumImpact();
-      _toast(context, t.logoutDone);
-      _expand();
+    // v1.2-verify: ignore re-taps while the wipe is running.
+    _loggingOut = true;
+    try {
+      _addressFocus.unfocus();
+      _closeFind();
+      await browser.logout();
+      if (mounted) {
+        HapticFeedback.mediumImpact();
+        _toast(context, t.logoutDone);
+        _expand();
+      }
+    } finally {
+      _loggingOut = false;
     }
   }
+
+  /// v1.2-verify: guards against a double logout (double-wipe race).
+  bool _loggingOut = false;
 
   void _linkMenu(String? link, String? image) {
     final t = s.t;

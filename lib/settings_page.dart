@@ -24,6 +24,7 @@ class _SettingsPageState extends State<SettingsPage>
   bool _darkeningSupported = true;
   Map<String, Object?> _vpn = {};
   Timer? _vpnPoll;
+  bool _pollFast = false;
 
   @override
   void initState() {
@@ -51,8 +52,10 @@ class _SettingsPageState extends State<SettingsPage>
         if (mounted) setState(() => _darkeningSupported = v);
       });
       _refreshVpn();
-      _vpnPoll =
-          Timer.periodic(const Duration(seconds: 2), (_) => _refreshVpn());
+      // v1.2-verify: adaptive polling — 2s while the VPN runs, 8s when it's
+      // off, and nothing while the app is in the background (see
+      // didChangeAppLifecycleState / _startVpnPoll).
+      _startVpnPoll();
     }
   }
 
@@ -65,12 +68,39 @@ class _SettingsPageState extends State<SettingsPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshVpn();
+    // v1.2-verify: no VPN polling while the settings page is backgrounded.
+    if (state == AppLifecycleState.resumed) {
+      _refreshVpn();
+      _startVpnPoll();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _vpnPoll?.cancel();
+      _vpnPoll = null;
+    }
+  }
+
+  /// v1.2-verify: restarts the VPN poll with an interval that matches the
+  /// current state — 2s while the VPN is running (live blocked-count), 8s
+  /// when it is off (a status flip is noticed within seconds, without
+  /// pinging the service twice a second-day-hour).
+  void _startVpnPoll() {
+    if (widget.section != 'root') return;
+    _vpnPoll?.cancel();
+    final fast = _vpn['running'] == true;
+    _vpnPoll =
+        Timer.periodic(Duration(seconds: fast ? 2 : 8), (_) => _refreshVpn());
   }
 
   Future<void> _refreshVpn() async {
     final st = await WebBridge.vpnStatus();
-    if (mounted) setState(() => _vpn = st);
+    if (!mounted) return;
+    setState(() => _vpn = st);
+    // v1.2-verify: follow the VPN state — flip the interval when it changes.
+    final fast = st['running'] == true;
+    if (fast != _pollFast) {
+      _pollFast = fast;
+      _startVpnPoll();
+    }
   }
 
   void _push(String section) {
@@ -437,15 +467,25 @@ class _SettingsPageState extends State<SettingsPage>
   /// (cookies, cache, site storage, history); bookmarks / downloads /
   /// settings stay.
   Future<void> _logout() async {
+    if (_loggingOut) return;
     final t = s.t;
     final ok = await showGlassConfirm(context, s,
         title: t.logout, body: t.logoutBody, confirmLabel: t.logoutConfirm);
     if (!ok) return;
-    await browser.logout();
-    if (!mounted) return;
-    _toast(context, t.logoutDone);
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    // v1.2-verify: ignore re-taps while the wipe is running.
+    _loggingOut = true;
+    try {
+      await browser.logout();
+      if (!mounted) return;
+      _toast(context, t.logoutDone);
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    } finally {
+      _loggingOut = false;
+    }
   }
+
+  /// v1.2-verify: guards against a double logout (double-wipe race).
+  bool _loggingOut = false;
 
   // ---- Translation ----
 

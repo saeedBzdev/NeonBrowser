@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neon_browser/i18n.dart';
 import 'package:neon_browser/main.dart';
@@ -7,6 +8,20 @@ import 'package:neon_browser/main.dart';
 /// with MissingPluginException and the app keeps the value in memory).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const settingsChannel = MethodChannel('neon_browser/settings');
+
+  void mockStored(Map<String, Object?> stored) {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(settingsChannel, (call) async {
+      if (call.method == 'getAll') return stored;
+      return null;
+    });
+  }
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(settingsChannel, null);
+  });
   test('text zoom defaults to 100% and clamps to 50–200', () {
     final s = AppSettings();
     expect(s.textZoom, 100);
@@ -28,6 +43,37 @@ void main() {
     final s = AppSettings();
     await s.load(); // no persisted value on the test host -> default
     expect(s.textZoom, inInclusiveRange(50, 200));
+  });
+
+  test('v1.2-verify: stored textZoom survives restart, clamped on load',
+      () async {
+    mockStored({'textZoom': 150});
+    final a = AppSettings();
+    await a.load();
+    expect(a.textZoom, 150);
+
+    mockStored({'textZoom': 900});
+    final b = AppSettings();
+    await b.load();
+    expect(b.textZoom, 200);
+
+    mockStored({'textZoom': -20});
+    final c = AppSettings();
+    await c.load();
+    expect(c.textZoom, 50);
+  });
+
+  test('v1.2-verify: stored clearOnExit survives restart (default stays OFF)',
+      () async {
+    mockStored({});
+    final off = AppSettings();
+    await off.load();
+    expect(off.clearOnExit, isFalse);
+
+    mockStored({'clearOnExit': true});
+    final on = AppSettings();
+    await on.load();
+    expect(on.clearOnExit, isTrue);
   });
 
   test('clear-on-exit defaults to OFF and toggles', () {

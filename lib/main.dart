@@ -1110,6 +1110,10 @@ class _NeonBrowserAppState extends State<NeonBrowserApp>
   bool _ready = false;
   /// v1.2: guard so "clear data on exit" wipes once per backgrounding.
   bool _wipedOnPause = false;
+  /// v1.2-verify: true while a wipe triggered by backgrounding is still
+  /// running, so a quick pause→resume→pause can't start a second wipe
+  /// while the first is in flight (double-wipe race).
+  bool _wipeInProgress = false;
 
   @override
   void initState() {
@@ -1143,12 +1147,39 @@ class _NeonBrowserAppState extends State<NeonBrowserApp>
       // so the session (cookies, cache, site storage, history, tabs) is
       // wiped when the app goes to the background. Fail-open: any bridge
       // error just means this exit's wipe was skipped.
-      if (settings.clearOnExit && !_wipedOnPause) {
+      if (settings.clearOnExit && !_wipedOnPause && !_wipeInProgress) {
         _wipedOnPause = true;
-        browser.logout().catchError((_) {});
+        _wipeInProgress = true;
+        _exitWipe();
       }
     } else if (state == AppLifecycleState.resumed) {
-      _wipedOnPause = false;
+      // v1.2-verify: only re-arm when no wipe is in flight — a resumed
+      // signal arriving while the wipe is still running must not allow a
+      // second wipe on the next pause.
+      if (!_wipeInProgress) _wipedOnPause = false;
+    }
+  }
+
+  /// v1.2-verify: runs the backgrounding wipe, skipping it while a download
+  /// is still in progress (the wipe would not stop the transfer, but it
+  /// would clear the session the download belongs to — resume the wipe on
+  /// the next backgrounding after the download finishes).
+  Future<void> _exitWipe() async {
+    try {
+      final active = await WebBridge.downloads();
+      final busy = active.any((d) =>
+          d['status'] == 'running' || d['status'] == 'pending');
+      if (busy) {
+        // Download in progress: skip this exit's wipe (fail-open).
+        _wipeInProgress = false;
+        _wipedOnPause = false; // retry on the next backgrounding
+        return;
+      }
+      await browser.logout();
+    } catch (_) {
+      // Fail-open: skip this exit's wipe.
+    } finally {
+      _wipeInProgress = false;
     }
   }
 

@@ -179,11 +179,17 @@ object Browser {
         incognitoCookieManager = null
     }
 
-    /** Fire button: every tab, cookie, cache, storage and permission. */
+    /** Fire button / logout: every tab, cookie, cache, storage and permission. */
     private fun clearAllData(ctx: Context, done: () -> Unit) {
-        tabs.values.toList().forEach { it.destroy() }
+        // v1.2-verify: detach the tabs first, then destroy them after this
+        // handler returns. webView.destroy() must stay on the main thread
+        // (off-thread destroy throws), but destroying N WebViews inline
+        // blocks the platform channel for the whole loop — posted teardown
+        // lets the Flutter side continue immediately.
+        val toDestroy = tabs.values.toList()
         tabs.clear()
         httpExceptions.clear()
+        main.post { toDestroy.forEach { it.destroy() } }
         try {
             val tmp = WebView(ctx)
             tmp.clearCache(true)
@@ -437,7 +443,17 @@ object Browser {
                 "state" -> result.success(tab?.state())
                 "close" -> { closeTab(id); result.success(null) }
                 "closeAll" -> {
-                    tabs.keys.toList().forEach { closeTab(it) }
+                    // v1.2-verify: like clearAllData — detach first, then
+                    // posted teardown so the handler doesn't block the
+                    // channel destroying every WebView serially.
+                    val toDestroy = tabs.keys.toList().mapNotNull { tabs.remove(it) }
+                    main.post { toDestroy.forEach { it.destroy() } }
+                    if (tabs.values.none { it.incognito }) {
+                        main.postDelayed(
+                            { if (tabs.values.none { it.incognito }) deleteIncognitoProfile() },
+                            600
+                        )
+                    }
                     result.success(null)
                 }
                 "find" -> {
@@ -520,7 +536,11 @@ object Browser {
                 )
                 "engineVersion" -> result.success(WebViewInfo.version(act))
                 "downloads" -> Thread {
-                    val list = Downloads.list(act)
+                    // v1.2-verify: fail-open so the Future always completes.
+                    val list = try { Downloads.list(act) } catch (e: Exception) {
+                        android.util.Log.w("NeonBrowser", "downloads list failed", e)
+                        emptyList<Map<String, Any?>>()
+                    }
                     main.post { result.success(list) }
                 }.start()
                 "openDownload" -> result.success(Downloads.open(act, dlId(call)))
@@ -574,8 +594,14 @@ object Browser {
                     UserScripts.remove(act, call.argument<String>("scriptId") ?: "")
                     result.success(true)
                 }
+                // v1.2-verify: worker threads must ALWAYS answer the Flutter
+                // side — a thrown exception used to swallow the reply and
+                // hang the Future forever. Fail-open with an empty answer.
                 "usStatus" -> Thread {
-                    val st = UserScripts.status(act)
+                    val st = try { UserScripts.status(act) } catch (e: Exception) {
+                        android.util.Log.w("NeonBrowser", "usStatus failed", e)
+                        emptyMap<String, Any?>()
+                    }
                     main.post { result.success(st) }
                 }.start()
                 "usCommands" -> result.success(tab?.commandsList() ?: emptyList<Map<String, String>>())
@@ -593,12 +619,19 @@ object Browser {
                 "translateRestore" -> { tab?.showOriginal(); result.success(null) }
                 // ---- Passwords ----
                 // Vault decryption + file reads stay off the UI thread.
+                // v1.2-verify: try/catch so the reply always arrives.
                 "pwList" -> Thread {
-                    val list = Passwords.list(act)
+                    val list = try { Passwords.list(act) } catch (e: Exception) {
+                        android.util.Log.w("NeonBrowser", "pwList failed", e)
+                        emptyList<Map<String, Any?>>()
+                    }
                     main.post { result.success(list) }
                 }.start()
                 "pwReveal" -> Thread {
-                    val pw = Passwords.reveal(act, credId(call))
+                    val pw = try { Passwords.reveal(act, credId(call)) } catch (e: Exception) {
+                        android.util.Log.w("NeonBrowser", "pwReveal failed", e)
+                        null
+                    }
                     main.post { result.success(pw) }
                 }.start()
                 "pwCopy" -> result.success(Passwords.copy(act, credId(call)))

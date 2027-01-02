@@ -29,6 +29,10 @@ class WebAppActivity : android.app.Activity() {
             return
         }
         requestWindowFeature(Window.FEATURE_NO_TITLE)
+        // v1.2-verify: the shortcut can launch this activity directly,
+        // without MainActivity — load the persisted config (text zoom etc.)
+        // from prefs ourselves.
+        BrowserConfig.load(getSharedPreferences(BrowserConfig.PREFS, MODE_PRIVATE))
         val wv = WebView(this)
         webView = wv
         setContentView(
@@ -45,6 +49,10 @@ class WebAppActivity : android.app.Activity() {
             s.loadWithOverviewMode = true
             s.useWideViewPort = true
             s.cacheMode = WebSettings.LOAD_DEFAULT
+            // v1.2-verify: the web-app WebView follows the text-size setting
+            // too (BrowserConfig is loaded by MainActivity/Browser before
+            // the shortcut launches).
+            s.textZoom = BrowserConfig.textZoom
             wv.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
