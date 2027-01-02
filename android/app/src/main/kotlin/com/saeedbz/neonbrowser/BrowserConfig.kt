@@ -47,12 +47,14 @@ object BrowserConfig {
     }
     /** Neon Extensions switched on (catalog ids, see UserScripts.kt). */
     @Volatile var userScripts: Set<String> = emptySet()
-    /** Page translation (1.0.4): offer to translate pages in other languages. */
     @Volatile var translateOffer = true
     /** Languages (base codes) the user chose to always translate. */
     @Volatile var translateAlways: Set<String> = emptySet()
     /** Hosts (without "www.") never offered a translation; no sample is sent. */
     @Volatile var translateNeverSites: Set<String> = emptySet()
+
+    /** Page text zoom (percent, 50–200; 100 = default). lib/main.dart AppSettings. */
+    @Volatile var textZoom = 100
 
     fun load(prefs: SharedPreferences) {
         blockTrackers = prefs.getBoolean("blockTrackers", true)
@@ -91,6 +93,7 @@ object BrowserConfig {
         translateOffer = prefs.getBoolean("translateOffer", true)
         translateAlways = parseList(prefs.getString("translateAlways", null))
         translateNeverSites = parseList(prefs.getString("translateNeverSites", null))
+        textZoom = (prefs.getInt("textZoom", 100)).coerceIn(50, 200)
     }
 
     private fun parseList(raw: String?): Set<String> {

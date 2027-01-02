@@ -230,6 +230,11 @@ class _SettingsPageState extends State<SettingsPage>
             colors: GlassPalette.red,
             trailing: const SizedBox.shrink(),
             onTap: _fire),
+        _divider(dark),
+        // v1.2: wipe all browsing data when the app exits / backgrounds.
+        _switchRow(Icons.logout_rounded, t.clearOnExit, fg, dark,
+            s.clearOnExit, s.setClearOnExit, GlassPalette.red,
+            hint: t.clearOnExitHint),
       ]),
       Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 0),
@@ -332,6 +337,13 @@ class _SettingsPageState extends State<SettingsPage>
             hint: t.emailHint),
       ]),
       const SizedBox(height: 16),
+      _group(null, dark, [
+        _row(Icons.logout_rounded, t.logout, Skin.destructive, dark,
+            colors: GlassPalette.red,
+            trailing: const SizedBox.shrink(),
+            onTap: _logout),
+      ]),
+      const SizedBox(height: 16),
       _group(t.developer, dark, [
         _switchRow(Icons.terminal_rounded, t.devTools, fg, dark, s.devTools,
             s.setDevTools, GlassPalette.slate,
@@ -419,6 +431,20 @@ class _SettingsPageState extends State<SettingsPage>
     if (!ok) return;
     await browser.clearEverything();
     if (mounted) _toast(context, t.fireDone);
+  }
+
+  /// v1.2: log out — closes every tab and resets the browsing session
+  /// (cookies, cache, site storage, history); bookmarks / downloads /
+  /// settings stay.
+  Future<void> _logout() async {
+    final t = s.t;
+    final ok = await showGlassConfirm(context, s,
+        title: t.logout, body: t.logoutBody, confirmLabel: t.logoutConfirm);
+    if (!ok) return;
+    await browser.logout();
+    if (!mounted) return;
+    _toast(context, t.logoutDone);
+    Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   // ---- Translation ----
@@ -669,6 +695,20 @@ class _SettingsPageState extends State<SettingsPage>
             1.0,
             s.setGlass,
             '${(s.glass * 100).round()}%'),
+        _divider(dark),
+        // v1.2: page text zoom (50%–200%), applied natively via
+        // WebView settings.textZoom.
+        _sliderRow(
+            Icons.format_size_rounded,
+            t.textSize,
+            fg,
+            dark,
+            GlassPalette.amber,
+            s.textZoom.toDouble(),
+            50,
+            200,
+            (v) => s.setTextZoom(v.round()),
+            '${s.textZoom}%'),
       ]),
     ];
   }

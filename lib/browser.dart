@@ -825,6 +825,18 @@ class _BrowserScreenState extends State<BrowserScreen>
           destructive: true,
           dividerBefore: true,
           onTap: _fire),
+      // v1.2: quick text-size control (50%–200%, same setting as
+      // Settings > Display > Text size).
+      GlassMenuItem(
+          icon: Icons.format_size_rounded,
+          label: t.textSize,
+          trailing: '${s.textZoom}%',
+          onTap: _textSizeMenu),
+      GlassMenuItem(
+          icon: Icons.logout_rounded,
+          label: t.logout,
+          destructive: true,
+          onTap: _logout),
       GlassMenuItem(
           icon: Icons.settings_rounded,
           label: t.settings,
@@ -892,6 +904,38 @@ class _BrowserScreenState extends State<BrowserScreen>
     if (mounted) {
       HapticFeedback.mediumImpact();
       _toast(context, t.fireDone);
+      _expand();
+    }
+  }
+
+  /// v1.2: quick text-size picker from the ⋯ menu (same persisted setting
+  /// as the Display slider; applied natively via WebView textZoom).
+  void _textSizeMenu() {
+    showGlassMenu(context, s,
+        title: s.t.textSize,
+        items: [
+          for (final z in AppSettings.textZoomSteps)
+            GlassMenuItem(
+                label: '$z%',
+                checked: s.textZoom == z,
+                onTap: () => s.setTextZoom(z)),
+        ]);
+  }
+
+  /// v1.2: log out — closes every tab and resets the browsing session
+  /// (cookies, cache, site storage, history); bookmarks / downloads /
+  /// settings stay.
+  Future<void> _logout() async {
+    final t = s.t;
+    final ok = await showGlassConfirm(context, s,
+        title: t.logout, body: t.logoutBody, confirmLabel: t.logoutConfirm);
+    if (!ok) return;
+    _addressFocus.unfocus();
+    _closeFind();
+    await browser.logout();
+    if (mounted) {
+      HapticFeedback.mediumImpact();
+      _toast(context, t.logoutDone);
       _expand();
     }
   }

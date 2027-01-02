@@ -574,7 +574,10 @@ object Browser {
                     UserScripts.remove(act, call.argument<String>("scriptId") ?: "")
                     result.success(true)
                 }
-                "usStatus" -> result.success(UserScripts.status(act))
+                "usStatus" -> Thread {
+                    val st = UserScripts.status(act)
+                    main.post { result.success(st) }
+                }.start()
                 "usCommands" -> result.success(tab?.commandsList() ?: emptyList<Map<String, String>>())
                 "usRun" -> {
                     tab?.runCommand(call.argument<String>("key") ?: "")
@@ -589,8 +592,15 @@ object Browser {
                 )
                 "translateRestore" -> { tab?.showOriginal(); result.success(null) }
                 // ---- Passwords ----
-                "pwList" -> result.success(Passwords.list(act))
-                "pwReveal" -> result.success(Passwords.reveal(act, credId(call)))
+                // Vault decryption + file reads stay off the UI thread.
+                "pwList" -> Thread {
+                    val list = Passwords.list(act)
+                    main.post { result.success(list) }
+                }.start()
+                "pwReveal" -> Thread {
+                    val pw = Passwords.reveal(act, credId(call))
+                    main.post { result.success(pw) }
+                }.start()
                 "pwCopy" -> result.success(Passwords.copy(act, credId(call)))
                 "pwAuthValid" -> result.success(Passwords.authValid())
                 "pwUpdate" -> result.success(

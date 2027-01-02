@@ -140,6 +140,12 @@ class Strings {
       'همه زبانه‌ها بسته می‌شوند و کوکی‌ها، کش، تاریخچه و داده‌های سایت‌ها پاک می‌شوند. نشانک‌ها می‌مانند.');
   String get fireConfirm => _p('Clear', 'پاک کن');
   String get fireDone => _p('All data cleared', 'همه داده‌ها پاک شد');
+  String get logout => _p('Log out', 'خروج از حساب');
+  String get logoutBody => _p(
+      'Closes every tab and resets the browsing session: cookies, cache, site storage and history are wiped. Bookmarks, downloads and settings stay.',
+      'همه زبانه‌ها بسته می‌شوند و نشست مرور بازنشانی می‌شود: کوکی‌ها، کش، داده‌های سایت‌ها و تاریخچه پاک می‌شوند. نشانک‌ها، دانلودها و تنظیمات می‌مانند.');
+  String get logoutConfirm => _p('Log out', 'خروج');
+  String get logoutDone => _p('Session reset', 'نشست بازنشانی شد');
 
   // Find
   String get findHint => _p('Find in page', 'جستجو در صفحه');
@@ -224,6 +230,9 @@ class Strings {
       'Reader mode could not find an article on this page.',
       'حالت مطالعه مقاله‌ای در این صفحه پیدا نکرد.');
   String get textSize => _p('Text size', 'اندازه متن');
+  String get textSizeHint => _p(
+      'Zooms the text of web pages (applies to every site, 50%–200%).',
+      'متن صفحات وب بزرگ‌نمایی می‌شود (برای همه سایت‌ها، ٪۵۰ تا ٪۲۰۰).');
 
   // Settings
   String get display => _p('Appearance', 'ظاهر');
@@ -245,6 +254,10 @@ class Strings {
   String get wpGallery => _p('Gallery', 'گالری');
   String get accent => _p('Accent color', 'رنگ اصلی');
   String get glassIntensity => _p('Glass intensity', 'شدت شیشه');
+  String get clearOnExit => _p('Clear data on exit', 'پاک‌سازی داده‌ها هنگام خروج');
+  String get clearOnExitHint => _p(
+      'When the app is closed or sent to the background, cookies, cache, site storage and history are wiped automatically. Bookmarks, downloads and settings stay.',
+      'وقتی برنامه بسته یا به پس‌زمینه فرستاده شود، کوکی‌ها، کش، داده‌های سایت‌ها و تاریخچه خودکار پاک می‌شوند. نشانک‌ها، دانلودها و تنظیمات می‌مانند.');
 
   String get searchSection => _p('Search', 'جستجو');
   String get searchEngine => _p('Search engine', 'موتور جستجو');

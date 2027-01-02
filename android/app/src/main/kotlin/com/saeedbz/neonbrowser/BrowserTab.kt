@@ -172,6 +172,7 @@ class BrowserTab(
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         s.setGeolocationEnabled(false)
         s.cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+        s.textZoom = BrowserConfig.textZoom
         applyUserAgent()
         applyDarkening()
         applyThirdPartyCookies()
@@ -951,6 +952,7 @@ class BrowserTab(
     /** Re-applies settings after the user changed them in Settings. */
     fun applySettings() {
         webView.settings.javaScriptEnabled = effectiveJs(webView.url)
+        webView.settings.textZoom = BrowserConfig.textZoom
         applyUserAgent()
         applyDarkening()
         applyThirdPartyCookies()

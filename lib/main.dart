@@ -221,6 +221,13 @@ class AppSettings extends ChangeNotifier {
   String dohCustom = '';
   bool savePasswords = true;
   bool speedMode = true;
+  /// v1.2: page text zoom in percent (50–200; 100 = the WebView default).
+  /// Mirrored in Kotlin BrowserConfig.textZoom (settings.textZoom).
+  int textZoom = 100;
+  /// v1.2: wipe all browsing data when the app is closed / backgrounded.
+  /// Default OFF — the app has a private-tab concept, but normal tabs are
+  /// not sessions the user "logs out" of, so we don't assume paranoia.
+  bool clearOnExit = false;
   /// Feature 10: move the address bar to the bottom of the screen.
   bool addressBarBottom = false;
   /// Feature 7: per-site overrides (host -> {js,cookies,desktop,translate}).
@@ -243,6 +250,7 @@ class AppSettings extends ChangeNotifier {
   String onLaunch = 'last'; // last | home
   List<Shortcut> shortcuts = List.of(Shortcut.defaults);
 
+  static const textZoomSteps = [50, 75, 100, 125, 150, 175, 200];
   static const wallpapers = [
     'img_grey',
     'img_aurora',
@@ -320,6 +328,8 @@ class AppSettings extends ChangeNotifier {
     dohCustom = (m['dohCustom'] as String?) ?? dohCustom;
     savePasswords = (m['savePasswords'] as bool?) ?? savePasswords;
     speedMode = (m['speedMode'] as bool?) ?? speedMode;
+    textZoom = ((m['textZoom'] as num?)?.toInt() ?? textZoom).clamp(50, 200);
+    clearOnExit = (m['clearOnExit'] as bool?) ?? clearOnExit;
     addressBarBottom = (m['addressBarBottom'] as bool?) ?? addressBarBottom;
     siteSettings = _decodeSiteSettings(m['siteSettings']);
     userScripts = decodeStringList(m['userScriptsEnabled']).toSet();
@@ -426,6 +436,16 @@ class AppSettings extends ChangeNotifier {
       _set('speedMode', v, () => speedMode = v, native: true);
   void setAddressBarBottom(bool v) =>
       _set('addressBarBottom', v, () => addressBarBottom = v);
+
+  // ---- v1.2: text size / clear-on-exit ----
+
+  /// Sets the page text zoom (percent, clamped to 50–200). Applied natively
+  /// via WebView settings.textZoom for every open tab.
+  void setTextZoom(int v) =>
+      _set('textZoom', v.clamp(50, 200), () => textZoom = v.clamp(50, 200),
+          native: true);
+  void setClearOnExit(bool v) =>
+      _set('clearOnExit', v, () => clearOnExit = v);
 
   // ---- Feature 7: per-site settings ----
 
@@ -859,6 +879,13 @@ class BrowserStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// v1.2 "Log out": closes every tab and resets the browsing session —
+  /// the native side wipes cookies, cache, localStorage/IndexedDB, form
+  /// data, HTTP auth and history (Browser.kt clearAllData; fail-open).
+  /// Bookmarks, downloads and settings are kept. Also used by the
+  /// "clear data on exit" setting when the app is closed / backgrounded.
+  Future<void> logout() => clearEverything();
+
   void clearHistory() {
     history.clear();
     notifyListeners();
@@ -1081,6 +1108,8 @@ class _NeonBrowserAppState extends State<NeonBrowserApp>
   final settings = AppSettings();
   final _themeCache = <String, ThemeData>{};
   bool _ready = false;
+  /// v1.2: guard so "clear data on exit" wipes once per backgrounding.
+  bool _wipedOnPause = false;
 
   @override
   void initState() {
@@ -1108,7 +1137,19 @@ class _NeonBrowserAppState extends State<NeonBrowserApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) browser.persistNow();
+    if (state == AppLifecycleState.paused) {
+      browser.persistNow();
+      // v1.2 "clear data on exit": the app being killed can't be observed,
+      // so the session (cookies, cache, site storage, history, tabs) is
+      // wiped when the app goes to the background. Fail-open: any bridge
+      // error just means this exit's wipe was skipped.
+      if (settings.clearOnExit && !_wipedOnPause) {
+        _wipedOnPause = true;
+        browser.logout().catchError((_) {});
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _wipedOnPause = false;
+    }
   }
 
   ThemeData _theme(Brightness b) {
